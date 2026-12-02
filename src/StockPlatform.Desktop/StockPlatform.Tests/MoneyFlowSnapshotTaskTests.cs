@@ -388,6 +388,25 @@ public class MoneyFlowSnapshotTaskTests : IDisposable
         Assert.False(status.BarsReady);
         Assert.False(status.IsAlert);                      // 判不了不算红，这条没变
         Assert.Contains("无法核对", status.Text);
+        Assert.Contains("资金流还没取到", status.Text);
+    }
+
+    [Fact]
+    public void 判据本身_无法核对时_仍报资金流已取到几只()
+    {
+        // 2026-12-02 用户问：这一格是看资金流的，日K不到位时只报"日线 0/5581"，看不出资金流取到多少。
+        var prev = DateTime.Today.AddDays(-1);
+        SeedLocal(prev, roster: 100, bars: 100);
+        SeedLocal(DateTime.Today, roster: 100, bars: 0);
+        SeedFlow(DateTime.Today, rows: 37);
+
+        var status = new SqliteMoneyFlowDayAudit(_paths.CurrentDb)
+            .Check(DateTime.Today.AddHours(20));
+
+        Assert.False(status.BarsReady);
+        Assert.False(status.IsAlert);
+        Assert.Contains("资金流已取到 37 只", status.Text);
+        Assert.Contains("0/100", status.Text);
     }
 
     [Fact]

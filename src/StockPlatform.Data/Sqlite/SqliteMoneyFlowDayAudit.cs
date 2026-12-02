@@ -181,7 +181,11 @@ public sealed record MoneyFlowDayStatus(DateTime? Day, int Expect, int Have, int
     /// <summary>界面/日志共用的一句话。红的时候必须说清**为什么红**：哪天、差多少、拿什么比的。</summary>
     public string Text =>
         Day is not { } d ? "本地交易日历是空的，没法核对当天齐不齐"
-        : !BarsReady ? $"⚠ 无法核对：{d:MM-dd} 的个股日线只有 {Expect}/{Roster} 只，先把日K补齐"
+        // 判不了也要说资金流本身取到多少——这一格就是看资金流的，只报日K会让人以为它没动静。
+        // 只报数不下"齐/缺"结论：没有日K就没有尺子。
+        : !BarsReady ? $"⚠ 无法核对：{d:MM-dd} "
+            + (Have > 0 ? $"资金流已取到 {Have} 只" : "资金流还没取到")
+            + $"；个股日线只有 {Expect}/{Roster} 只，没法判齐没齐，先把日K补齐"
         : Missing > SqliteMoneyFlowDayAudit.Tolerance
             ? $"⚠ {d:MM-dd} 差 {Missing} 只（有日K {Expect} 只、资金流只有 {Have} 只）"
             : $"{d:MM-dd} 已齐（{Have}/{Expect} 只）";
