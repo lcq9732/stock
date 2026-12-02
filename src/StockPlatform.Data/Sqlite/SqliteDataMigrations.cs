@@ -67,6 +67,29 @@ public static class SqliteDataMigrations
     /// </summary>
     public const string EarningsScheduleMergedBaseline = "earnings_schedule_merged_baseline";
 
+    /// <summary>
+    /// 清掉名册里混进来的 **43/83/87 号段**（2026-12-02）。
+    ///
+    /// 新浪 hs_a 在 11-11、11-25 回过异常名单，里面夹着 244 个 43/83/87 开头的代码，被【股票名册】
+    /// 当新股写进 StockMeta。这个号段是北交所换码前的老代码（早已整体换成 920 开头）**和新三板**
+    /// 共用的——两种都不是我们要的 A 股（见 <c>MarketClassifier.AShareSegments</c>），永远不会有日K，
+    /// 却算进了在市个股数：【分档资金流快照】的核对尺子被撑到 95.7%、过不了 99% 门槛，
+    /// 当晚核对从 11-11 起只会说"无法核对"。入口已在 <c>SinaStockListProvider</c> 用号段白名单堵上。
+    ///
+    /// ⚠ 判据**不能**用"能对上「920 + 后三位」"：生产库实测这 244 只只映射到 219 个 920 代码，
+    /// 25 个 920 代码各被两三只老代码指着（833030 和 838030 都算出 920030）——其中只有一只是它的前身，
+    /// 其余是新三板的别家公司。所以判据是：**43/83/87 开头 + 名册里是在市个股 + Bar 表里一根K线都没有**。
+    /// 有K线的一行不动（那就不是这次混进来的死代码，得另外查）。
+    ///
+    /// 连带删的三张表（生产库实测只有这三张带 code 列的表里有这批代码）：
+    /// · FinancialReport：16 只、8619 行，报告期截至 2025-06-30；这些票本地没有一根K线，财报单独留着没法用；
+    /// · FinancialFetchState / DividendFetchState：抓取状态，删了就不会再拿死代码去问。
+    /// </summary>
+    public const string BeijingOldCodeCleanup = "beijing_old_code_cleanup";
+
+    /// <summary>北交所换码前的老号段，也是新三板号段——都不在 A 股白名单里。</summary>
+    internal static readonly string[] BeijingOldPrefixes = ["43", "83", "87"];
+
     public static void Apply(SqliteConnection conn)
     {
         using (var cmd = conn.CreateCommand())
@@ -163,6 +186,50 @@ public static class SqliteDataMigrations
                 """;
             return cmd.ExecuteNonQuery();
         });
+        Run(conn, BeijingOldCodeCleanup, tx => DeleteBeijingOldCodes(conn, tx));
+    }
+
+    /// <summary>
+    /// 名册里 43/83/87 开头、标成在市个股、而 Bar 表里一根K线都没有的代码——连同它们在
+    /// FinancialReport / FinancialFetchState / DividendFetchState 里的行一起删。
+    /// 判据为什么是这三条，见 <see cref="BeijingOldCodeCleanup"/>。
+    /// </summary>
+    private static int DeleteBeijingOldCodes(SqliteConnection conn, SqliteTransaction tx)
+    {
+        if (!TableExists(conn, tx, "StockMeta")) return 0;
+        bool hasBar = TableExists(conn, tx, "Bar");
+
+        var codes = new List<string>();
+        using (var read = conn.CreateCommand())
+        {
+            read.Transaction = tx;
+            string prefixes = string.Join(" OR ", BeijingOldPrefixes.Select(p => $"m.code LIKE '{p}%'"));
+            read.CommandText = $"""
+                SELECT m.code FROM StockMeta m
+                 WHERE length(m.code) = 6 AND ({prefixes})
+                   AND COALESCE(m.type, 'stock') = 'stock'
+                   {(hasBar ? "AND NOT EXISTS (SELECT 1 FROM Bar b WHERE b.code = m.code)" : "")};
+                """;
+            using var r = read.ExecuteReader();
+            while (r.Read()) codes.Add(r.GetString(0));
+        }
+        if (codes.Count == 0) return 0;
+
+        int rows = 0;
+        foreach (var table in new[] { "FinancialReport", "FinancialFetchState", "DividendFetchState", "StockMeta" })
+        {
+            if (!TableExists(conn, tx, table)) continue;
+            using var del = conn.CreateCommand();
+            del.Transaction = tx;
+            del.CommandText = $"DELETE FROM {table} WHERE code = $c;";
+            var p = del.Parameters.Add("$c", SqliteType.Text);
+            foreach (var code in codes)
+            {
+                p.Value = code;
+                rows += del.ExecuteNonQuery();
+            }
+        }
+        return rows;
     }
 
     /// <summary>

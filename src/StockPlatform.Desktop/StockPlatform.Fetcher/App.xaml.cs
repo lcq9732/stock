@@ -809,7 +809,7 @@ public partial class App : Application
         // 【中标/订单公告】2026-09-21（第④步）。一批＝一个自然年切片——窗口不按年切会被
         //   搜索源的翻页上限静默截断（见 CalendarYearSlicer）。
         taskRegistry.Register(FetchActionId.StepAnnouncements,
-            () => new AnnouncementTask(announcementOrchestrator));
+            () => new AnnouncementTask(announcementOrchestrator, announcementDetailFetcher));
 
         // 【拉取业绩预告/快报】2026-09-21（第⑤步）。一批＝一段；两段各自 try——
         //   快报是非强制披露、覆盖面小，它失败不该把已经抓好的预告一起算失败。

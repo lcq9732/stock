@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using StockPlatform.Data.Orchestration;
+using StockPlatform.Logic.Abstractions;
 using StockPlatform.Logic.Services;
 using StockPlatform.Scheduling;
 using StockPlatform.Scheduling.Tasks;
@@ -19,9 +20,15 @@ namespace StockPlatform.Tasks;
 /// 但**要在日志里说清楚原因**——否则人只看到"完成"，不知道它什么都没干。
 ///
 /// ⚠ 单片失败不带倒后面的年份：公告是非致命的旁路数据，2019 年那片挂了不该让 2020 也不跑。
+///
+/// ════ 静默（2026-12-02 被看门狗误掐）════
+/// 详情走东财，一卡一条就能拖一分半；原来每 10 条才出一声、限速器的退避/暂停播报也没人转发，
+/// 查到 40/42 时哑了 5 分钟被判成卡死。现在两路都接上：<paramref name="detailFetcher"/> 的状态
+/// 原样转进日志，每查完一条再只喂一次狗（<c>ReportQuiet</c>，不进日志）。
 /// </summary>
 public sealed class AnnouncementTask(
-    AnnouncementFetchOrchestrator announcements) : FetchTaskBase<int>
+    AnnouncementFetchOrchestrator announcements,
+    IAnnouncementDetailFetcher detailFetcher) : FetchTaskBase<int>
 {
     public override FetchActionId Id => FetchActionId.StepAnnouncements;
 
@@ -97,6 +104,10 @@ public sealed class AnnouncementTask(
             Report($"中标/订单公告：{start:yyyy-MM-dd}~{end:yyyy-MM-dd} 跨 {slices.Count} 个自然年，"
                  + "按年切片分别搜索（不切会被搜索源的翻页上限静默截断）。");
 
+        // 限速器的退避/暂停播报——不订阅的话，一次 15 分钟的主动休息在日志里一个字都没有，
+        // 跟卡死长得一样（见 IAnnouncementDetailFetcher.OnStatus）。
+        using var status = ForwardStatus(h => detailFetcher.OnStatus += h, h => detailFetcher.OnStatus -= h);
+
         int i = 0;
         foreach (var (sliceStart, sliceEnd) in slices)
         {
@@ -104,7 +115,8 @@ public sealed class AnnouncementTask(
             i++;
             try
             {
-                await announcements.RunAsync(keywords, sliceStart, sliceEnd, ProgressSink, ct);
+                await announcements.RunAsync(keywords, sliceStart, sliceEnd, ProgressSink, ct,
+                    itemDone: (done, total) => ReportQuiet($"中标/订单公告：查详情 {done}/{total}…", done, total));
                 _slicesDone++;
             }
             catch (OperationCanceledException) { throw; }

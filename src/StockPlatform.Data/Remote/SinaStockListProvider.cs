@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using StockPlatform.Logic.Abstractions;
+using StockPlatform.Logic.Services;
 
 namespace StockPlatform.Data.Remote;
 
@@ -145,7 +146,12 @@ public class SinaStockListProvider : IStockListProvider
         {
             var code = item.GetProperty("code").GetString() ?? "";
             var name = item.GetProperty("name").GetString() ?? "";
-            if (code.Length != 6 || !code.All(char.IsDigit)) continue;
+            // 号段白名单，跟巨潮那条路同一份（2026-12-02 补）：原来这里只查"是不是 6 位数字"，
+            // 11-11、11-25 两天 hs_a 回了一份异常名单（流通市值只有 5004 条），里面夹着 244 个
+            // 43/83/87 开头的代码（北交所换码前的老代码 + 新三板，都不是 A 股），被当成新股写进名册——
+            // 它们永远不会有日K，把【分档资金流快照】的核对尺子撑到 95.7%、过不了 99% 门槛，
+            // 当晚核对整整三周只会说"无法核对"。见 MarketClassifier.AShareSegments。
+            if (!MarketClassifier.IsAShareCode(code)) continue;
 
             // "nmc"（流通市值，单位万元）跟这批股票的行情数据一起免费带出来，不需要单独发请求——
             // 字段含义在 SinaListMarketCapFetcher 引入前用贵州茅台/000001/300750三只股本结构不同

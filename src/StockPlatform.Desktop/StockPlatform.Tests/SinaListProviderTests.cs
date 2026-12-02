@@ -58,6 +58,28 @@ public class SinaListProviderTests
         Assert.Contains(handler.Requests, u => u.Contains("node=kcb"));
     }
 
+    /// <summary>
+    /// ⭐ 号段白名单（2026-12-02）：hs_a 在 11-11、11-25 回过异常名单，夹着 244 个 43/83/87 代码
+    /// （北交所换码前的老代码 + 新三板），被当成新股写进名册，把资金流核对的尺子撑歪了三周。
+    /// 老代码一律挡掉；920 新代码和沪深正常号段照收。
+    /// </summary>
+    [Fact]
+    public async Task 北交所老代码不进名单_920新代码照收()
+    {
+        var handler = new StubHandler(url =>
+            url.Contains("node=hs_a") && url.Contains("page=1&")
+                ? Arr(Row("bj430017", "430017", "星昊医药"),
+                      Row("bj830779", "830779", "武汉蓝电"),
+                      Row("bj871981", "871981", "晶赛科技"),
+                      Row("bj920779", "920779", "武汉蓝电"),
+                      Row("sh600000", "600000", "浦发银行"))
+                : "[]");
+
+        var list = await new SinaStockListProvider(new HttpClient(handler)).GetAllStocksAsync();
+
+        Assert.Equal(new[] { "920779", "600000" }, list.Select(x => x.Code));
+    }
+
     /// <summary>空数组才是末页——正常结束，不抛。</summary>
     [Fact]
     public async Task 空数组是末页_正常结束()

@@ -28,17 +28,30 @@ public class SqliteAnnouncementRepository : IAnnouncementRepository
         SqliteSchema.EnsureSchema(conn);
     }
 
-    public void InsertOrIgnore(IEnumerable<OrderWinAnnouncement> items)
+    public void InsertOrFillEmpty(IEnumerable<OrderWinAnnouncement> items)
     {
         using var conn = Open();
         using var tx = conn.BeginTransaction();
         using var cmd = conn.CreateCommand();
         cmd.Transaction = tx;
+        // 已有行只补空的：原正文为空（空壳）才整组换上新取到的正文/art_code/金额/取数时间，
+        // 已有正文的行原样不动（见接口注释）。name/pdf_url 原来为空也顺手补上。
         cmd.CommandText = """
-            INSERT OR IGNORE INTO OrderWinAnnouncement
+            INSERT INTO OrderWinAnnouncement
                 (code, name, title, publish_date, keyword, art_code, pdf_url, content, total_amount_yuan, source, fetched_at)
             VALUES
-                ($code, $name, $title, $publish_date, $keyword, $art_code, $pdf_url, $content, $total_amount_yuan, $source, $fetched_at);
+                ($code, $name, $title, $publish_date, $keyword, $art_code, $pdf_url, $content, $total_amount_yuan, $source, $fetched_at)
+            ON CONFLICT(code, title, publish_date) DO UPDATE SET
+                name = COALESCE(OrderWinAnnouncement.name, excluded.name),
+                pdf_url = COALESCE(OrderWinAnnouncement.pdf_url, excluded.pdf_url),
+                art_code = CASE WHEN IFNULL(OrderWinAnnouncement.content, '') = '' AND IFNULL(excluded.content, '') <> ''
+                                THEN excluded.art_code ELSE OrderWinAnnouncement.art_code END,
+                total_amount_yuan = CASE WHEN IFNULL(OrderWinAnnouncement.content, '') = '' AND IFNULL(excluded.content, '') <> ''
+                                THEN excluded.total_amount_yuan ELSE OrderWinAnnouncement.total_amount_yuan END,
+                fetched_at = CASE WHEN IFNULL(OrderWinAnnouncement.content, '') = '' AND IFNULL(excluded.content, '') <> ''
+                                THEN excluded.fetched_at ELSE OrderWinAnnouncement.fetched_at END,
+                content = CASE WHEN IFNULL(OrderWinAnnouncement.content, '') = '' AND IFNULL(excluded.content, '') <> ''
+                                THEN excluded.content ELSE OrderWinAnnouncement.content END;
             """;
         var pCode = cmd.CreateParameter(); pCode.ParameterName = "$code"; cmd.Parameters.Add(pCode);
         var pName = cmd.CreateParameter(); pName.ParameterName = "$name"; cmd.Parameters.Add(pName);
@@ -68,6 +81,24 @@ public class SqliteAnnouncementRepository : IAnnouncementRepository
             cmd.ExecuteNonQuery();
         }
         tx.Commit();
+    }
+
+    public HashSet<(string Code, string Title, DateTime PublishDate)> GetFetchedKeys(DateTime since)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT code, title, publish_date FROM OrderWinAnnouncement
+             WHERE content IS NOT NULL AND content <> '' AND publish_date >= $since;
+            """;
+        cmd.Parameters.AddWithValue("$since", since.ToString(DateFormat, CultureInfo.InvariantCulture));
+
+        var set = new HashSet<(string, string, DateTime)>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            set.Add((r.GetString(0), r.GetString(1),
+                DateTime.ParseExact(r.GetString(2), DateFormat, CultureInfo.InvariantCulture)));
+        return set;
     }
 
     public List<OrderWinAnnouncement> Query(string? code = null, DateTime? start = null, DateTime? end = null)
