@@ -3,7 +3,7 @@
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     </PropertyGroup>
     <ItemGroup>
-        <!-- Avalonia 11.3.x —— 支持 .NET 8/9（本机只有 .NET 9 SDK + .NET 9 android workload），
+        <!-- Avalonia 11.3.x —— 支持 .NET 8 及以上；2026-12-02 随桌面端一起升到 net10.0，Avalonia 版本没动，
              不用模板默认的 12.x（那需要 .NET 10）。所有 Avalonia 包版本保持一致。 -->
         <PackageVersion Include="Avalonia" Version="11.3.0" />
         <PackageVersion Include="Avalonia.Themes.Fluent" Version="11.3.0" />

@@ -18,7 +18,7 @@
     Data → BankReportParser（银行/券商/保险监管指标）。后续还会有年报子公司名单的解析。
   -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>StockPlatform.Pdf</RootNamespace>
