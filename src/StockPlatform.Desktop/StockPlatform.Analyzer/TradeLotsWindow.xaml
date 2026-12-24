@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:StockPlatform.Analyzer"
-        Title="交易记录" Height="540" Width="820" MinHeight="360" MinWidth="620"
+        Title="交易记录" Height="600" Width="1240" MinHeight="360" MinWidth="620"
         WindowStartupLocation="CenterOwner" FontFamily="Microsoft YaHei"
         Background="{DynamicResource Theme.Window.Background}"
         Foreground="{DynamicResource Theme.Foreground}">
@@ -90,12 +90,12 @@
                                     Binding="{Binding SharesText, UpdateSourceTrigger=PropertyChanged}" />
                 <DataGridTextColumn Header="金额" Width="110" IsReadOnly="True"
                                     Binding="{Binding AmountText}" />
-                <DataGridTextColumn Header="费用" Width="120" IsReadOnly="True"
+                <DataGridTextColumn Header="费用" Width="Auto" MinWidth="120" IsReadOnly="True"
                                     Binding="{Binding FeeText}" />
                 <!-- 原因：选项跟着"方向"变（买入 4 个 / 卖出 7 个），所以 ItemsSource 绑到行上
                      而不是用 x:Static 绑一份静态列表。留空表示"未填"，不强制。
                      为什么是 TemplateColumn 而不是 ComboBoxColumn，见上面「方向」列的说明。 -->
-                <DataGridTemplateColumn Header="原因" Width="170" SortMemberPath="ReasonLabel">
+                <DataGridTemplateColumn Header="原因" Width="Auto" MinWidth="190" SortMemberPath="ReasonLabel">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <ComboBox ItemsSource="{Binding ReasonOptions}"
@@ -103,8 +103,16 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="备注" Width="*"
-                                    Binding="{Binding Note, UpdateSourceTrigger=PropertyChanged}" />
+                <DataGridTextColumn Header="备注" Width="*" MinWidth="160"
+                                    Binding="{Binding Note, UpdateSourceTrigger=PropertyChanged}">
+                    <!-- 备注写多长都要能看全：放不下就换行，不截断 -->
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="Margin" Value="2,0" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
             </DataGrid.Columns>
         </DataGrid>
 
