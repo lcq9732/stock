@@ -388,6 +388,7 @@ public partial class TradeLotsWindow : Window
 
         // 只留要看的数（2026-12-24 用户嫌长）：每笔费用上面表格里有；含费均价跟止亏价意思接近，只留止亏价。
         var parts = new List<string>();
+        double? holdingNet = null;   // 本轮盈亏＝浮盈浮亏＋已卖；没有最新价（底仓）时为 null
         int remaining = cost.BuyShares - cost.SellShares;
         if (remaining > 0)
         {
@@ -398,6 +399,7 @@ public partial class TradeLotsWindow : Window
             // 剩余股数按最新收盘全卖、扣完两头费用的盈亏。跟下面"已卖"相加 = 主动仓表格里的"持仓盈亏"。
             if (_latestClose is > 0 && cost.TotalPnlIfLiquidated(_latestClose.Value) is { } total)
             {
+                holdingNet = total;
                 double floating = total - (cost.RealizedNet ?? 0);
                 parts.Add($"{(floating >= 0 ? "浮盈" : "浮亏")}：{floating:+#,0;-#,0;0}元");
                 SummaryText.ToolTip = $"浮盈浮亏按 {_latestCloseDate:yyyy-MM-dd} 收盘价 {_latestClose:F2} 全部卖出算，已扣费用";
@@ -407,7 +409,10 @@ public partial class TradeLotsWindow : Window
         else if (remaining == 0)
             parts.Add($"已清仓：{cost.RealizedNet:+#,0;-#,0;0}元（{cost.RealizedNetPct:+0.00;-0.00;0.00}%）");
         else parts.Add($"卖出比买入多 {-remaining:N0}股，请检查");
-        if (priorNet is { } prior) parts.Add($"以前已清仓：{prior:+#,0;-#,0;0}元");
+        if (priorNet is { } prior) parts.Add($"清仓：{prior:+#,0;-#,0;0}元");
+        // 只有一项盈亏时合计就是它自己，不重复写。
+        if (holdingNet is { } net && (priorNet is not null || cost.SellShares > 0))
+            parts.Add($"合计：{net + (priorNet ?? 0):+#,0;-#,0;0}元");
         SummaryText.Text = string.Join("\n", parts);
     }
 

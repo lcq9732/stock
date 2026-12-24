@@ -108,7 +108,8 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,8,0,0">
+        <!-- 按钮都在左边、分两行；右边整块留给汇总（跨两行，汇总变高时不会把按钮拉长）。 -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,8,0,0">
             <Button Content="＋买入" Width="80" Click="AddBuy_Click"
                     ToolTip="加一笔买入（默认按上一笔的价格带出来，改成实际成交价即可）" />
             <Button Content="＋卖出" Width="80" Margin="8,0,0,0" Click="AddSell_Click"
@@ -116,14 +117,14 @@
             <Button Content="删除选中" Width="80" Margin="8,0,0,0" Click="DeleteSelected_Click" />
         </StackPanel>
 
-        <Border Grid.Row="3" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0">
+        <Border Grid.Row="3" Grid.RowSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,0,0">
             <TextBlock x:Name="SummaryText" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="530"
                        TextAlignment="Right" />
         </Border>
 
-        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button Content="保存" Width="90" IsDefault="True" Click="Save_Click" />
-            <Button Content="取消" Width="90" Margin="8,0,0,0" IsCancel="True" />
+        <StackPanel Grid.Row="4" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,8,0,0">
+            <Button Content="保存" Width="80" IsDefault="True" Click="Save_Click" />
+            <Button Content="取消" Width="80" Margin="8,0,0,0" IsCancel="True" />
         </StackPanel>
     </Grid>
 </Window>
