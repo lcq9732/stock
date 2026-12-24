@@ -149,6 +149,10 @@ public partial class TradeLotsWindow : Window
     /// 主动仓不传（null），那一行 UI 整个折叠。</summary>
     private readonly double? _dividendPerShare;
 
+    /// <summary>最新收盘价及其日期——汇总里算浮盈/浮亏用。【主动仓】页传；底仓不传，那一行不出现。</summary>
+    private readonly double? _latestClose;
+    private readonly DateTime? _latestCloseDate;
+
     /// <summary>点【保存】后的目标年化股息——调用方在 DialogResult==true 时取，写回
     /// core-positions.json。主动仓打开时始终是 null。</summary>
     public double? TargetAnnualDividendResult { get; private set; }
@@ -159,7 +163,8 @@ public partial class TradeLotsWindow : Window
     /// 见 XAML 里 CorePositionPlanPanel 的注释）。主动仓两个都传 null，那一行不出现。
     /// </summary>
     public TradeLotsWindow(string title, IEnumerable<TradeLot> lots, TradeFeeStore feeStore,
-        double? targetAnnualDividend = null, double? dividendPerShare = null)
+        double? targetAnnualDividend = null, double? dividendPerShare = null,
+        double? latestClose = null, DateTime? latestCloseDate = null)
     {
         InitializeComponent();
         _feeStore = feeStore;
@@ -168,6 +173,8 @@ public partial class TradeLotsWindow : Window
         ShowFeeInputs();
 
         _dividendPerShare = dividendPerShare;
+        _latestClose = latestClose;
+        _latestCloseDate = latestCloseDate;
         if (targetAnnualDividend.HasValue)
         {
             CorePositionPlanPanel.Visibility = Visibility.Visible;
@@ -354,7 +361,7 @@ public partial class TradeLotsWindow : Window
         return result;
     }
 
-    /// <summary>底部实时汇总——保存后列表里会看到的那几个数（总股数 / 加权均价 / 含费成本 / 已实现），
+    /// <summary>底部实时汇总——持有股数 / 均价 / 止亏价 / 已实现，
     /// 录入时先对一眼。跟列表用的是同一个计算器（TradeCostSummary），不会出现两处口径不一致。</summary>
     private void UpdateSummary()
     {
@@ -379,25 +386,27 @@ public partial class TradeLotsWindow : Window
             cost = TradeCostSummary.For(rounds[^1], _fees);
         }
 
-        var parts = new List<string>
-        {
-            $"买入 {cost.BuyLotCount}笔 {cost.BuyShares:N0}股 均价 {cost.AvgBuyPrice:F2}，费用 {cost.BuyFee:N2}元，实际支出 {cost.NetCost:N0}元",
-            $"含费成本均价 {cost.NetAvgCost:F3}（保本价）",
-        };
-
-        if (cost.SellShares > 0)
-            parts.Add($"卖出 {cost.SellLotCount}笔 {cost.SellShares:N0}股 均价 {cost.AvgSellPrice:F2}，费用 {cost.SellFee:N2}元，" +
-                      $"净到手 {cost.NetProceeds:N0}元，已实现 {cost.RealizedNet:+#,0;-#,0}元（{cost.RealizedNetPct:+0.00;-0.00}%）");
-
+        // 只留要看的数（2026-12-24 用户嫌长）：每笔费用上面表格里有；含费均价跟止亏价意思接近，只留止亏价。
+        var parts = new List<string>();
         int remaining = cost.BuyShares - cost.SellShares;
         if (remaining > 0)
         {
             // 止亏价：剩下的卖到这个价，整笔（含已落袋的和两头的费用）刚好不赚不亏。
             var breakEven = cost.BreakEvenPrice();
-            parts.Add($"剩余持仓 {remaining:N0}股，止亏价 " +
-                      (breakEven is null ? "—" : breakEven <= 0 ? "已保本（前面卖的已经把成本赚回来了）" : $"{breakEven:F3}"));
+            parts.Add($"持有 {remaining:N0}股，均价 {cost.AvgBuyPrice:F2}，" +
+                      (breakEven is <= 0 ? "已保本" : $"止亏价 {(breakEven is { } be ? be.ToString("F3") : "—")}"));
+            // 剩余股数按最新收盘全卖、扣完两头费用的盈亏。跟下面"已卖"相加 = 主动仓表格里的"持仓盈亏"。
+            if (_latestClose is > 0 && cost.TotalPnlIfLiquidated(_latestClose.Value) is { } total)
+            {
+                double floating = total - (cost.RealizedNet ?? 0);
+                parts.Add($"{(floating >= 0 ? "浮盈" : "浮亏")}：{floating:+#,0;-#,0;0}元");
+                SummaryText.ToolTip = $"浮盈浮亏按 {_latestCloseDate:yyyy-MM-dd} 收盘价 {_latestClose:F2} 全部卖出算，已扣费用";
+            }
+            if (cost.SellShares > 0) parts.Add($"已卖 {cost.SellShares:N0}股：{cost.RealizedNet:+#,0;-#,0;0}元");
         }
-        else parts.Add(remaining == 0 ? "已清仓" : $"卖出比买入多 {-remaining:N0}股⚠");
+        else if (remaining == 0)
+            parts.Add($"已清仓：{cost.RealizedNet:+#,0;-#,0;0}元（{cost.RealizedNetPct:+0.00;-0.00;0.00}%）");
+        else parts.Add($"卖出比买入多 {-remaining:N0}股，请检查");
         if (priorNet is { } prior) parts.Add($"以前已清仓：{prior:+#,0;-#,0;0}元");
         SummaryText.Text = string.Join("\n", parts);
     }

@@ -545,7 +545,8 @@ public partial class MainWindow : Window
     private void OpenTradeLots(MainViewModel vm, WatchlistRowViewModel row)
     {
 
-        var dialog = new TradeLotsWindow($"{row.Name}（{row.Code}）交易记录", row.Entry.Lots, vm.TradePoolTab.FeeStore) { Owner = this };
+        var dialog = new TradeLotsWindow($"{row.Name}（{row.Code}）交易记录", row.Entry.Lots, vm.TradePoolTab.FeeStore,
+            latestClose: row.LatestClose, latestCloseDate: row.LatestCloseDate) { Owner = this };
         bool saved = dialog.ShowDialog() == true;
 
         // 费率是在这个窗口里改的、账户级全局生效——改过就得刷新，**哪怕用户点了取消**（取消只针对
