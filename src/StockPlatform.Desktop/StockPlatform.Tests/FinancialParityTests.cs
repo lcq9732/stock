@@ -35,7 +35,7 @@ public class FinancialParityTests(ITestOutputHelper output)
 
     private static string DbPath =>
         Environment.GetEnvironmentVariable("FIN_PARITY_DB")
-        ?? @"C:\Chingli\My Works\OneDrive - CIPPlanner Corporation\stock\data\local\current.sqlite";
+        ?? @"C:\Chingli\stock\data\local\current.sqlite";
 
     private static int SampleSize =>
         int.TryParse(Environment.GetEnvironmentVariable("FIN_PARITY_N"), out var n) && n > 0 ? n : 200;

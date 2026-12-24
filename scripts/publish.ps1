@@ -1,7 +1,8 @@
 ﻿<#
 .SYNOPSIS
     Publishes StockPlatform.Fetcher and StockPlatform.Analyzer into the publish folder
-    (default: the OneDrive stock folder, see -PublishDir; was <repo>/publish/ before 2026-11-04).
+    (default: C:\Chingli\stock, see -PublishDir; history: <repo>/publish/ → OneDrive (2026-11-04)
+    → D:\stock (2026-12-11) → C:\Chingli\stock (2026-12-15)).
 .DESCRIPTION
     Publishes both projects to an isolated temp folder first, then copies only the resulting
     .exe into publish/ — never runs `dotnet publish -o` directly into publish/, because that
@@ -29,8 +30,10 @@ param(
     # 运行（exe 被占用）、只想发另一个的场景。同时给 -a -f 等于都发。
     [Alias("a")][switch]$Analyzer,
     [Alias("f")][switch]$Fetcher,
-    # 发布目录（exe 和 data\ 所在处）。2026-11-04 起从仓库的 publish\ 搬到 OneDrive 下。
-    [string]$PublishDir = "C:\Chingli\My Works\OneDrive - CIPPlanner Corporation\stock"
+    # 发布目录（exe 和 data\ 所在处）。2026-12-15 起在 C:\Chingli\stock。
+    # ⚠ 必须在固态盘上：12-11 搬到 D:\stock（机械硬盘）后，27GB 库的全表查询慢了几十倍，
+    #   【重算回测序列】【板块指数合成】【当日完整性体检】连着几晚被看门狗掐断。
+    [string]$PublishDir = "C:\Chingli\stock"
 )
 
 # 一个都没指定 → 默认两个都发

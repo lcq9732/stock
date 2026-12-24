@@ -86,7 +86,7 @@ public static class Program
 
     /// <summary>发布目录（2026-11-04 起从仓库的 publish/ 搬到 OneDrive 下，exe 和 data/ 都在这）。
     /// 存在就优先用它；不存在才退回下面的逐级向上找 publish/。</summary>
-    const string PublishDir = @"C:\Chingli\My Works\OneDrive - CIPPlanner Corporation\stock";
+    const string PublishDir = @"C:\Chingli\stock";
 
     /// <summary>先看 <see cref="PublishDir"/>，再从当前目录和程序目录逐级向上找 publish/data/local/current.sqlite
     /// （Fetcher 写的那个库，2026-08-21 起分析侧不再有 total.sqlite 副本，见 AnalyzerPaths）。</summary>

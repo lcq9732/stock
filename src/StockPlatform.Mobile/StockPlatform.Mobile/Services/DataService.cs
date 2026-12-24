@@ -41,7 +41,7 @@ public class DataService
     public string DbPath => ProbeSharedDb() ?? LocalDbPath;
 
     /// <summary>桌面发布目录（2026-11-04 起从仓库的 publish/ 搬到 OneDrive 下）。</summary>
-    private const string PublishDir = @"C:\Chingli\My Works\OneDrive - CIPPlanner Corporation\stock";
+    private const string PublishDir = @"C:\Chingli\stock";
 
     /// <summary>先看 <see cref="PublishDir"/>，再从当前目录和程序目录逐级向上找
     /// publish/data/local/current.sqlite——跟 FactorLab.ProbeDb 同一套查找。真机上必然找不到

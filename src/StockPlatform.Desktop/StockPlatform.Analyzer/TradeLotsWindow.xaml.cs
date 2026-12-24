@@ -361,16 +361,27 @@ public partial class TradeLotsWindow : Window
         // 底仓那一行的"还差多少股"跟着成交明细实时变（主动仓时这行是折叠的，方法内部会直接返回）
         if (CorePositionPlanPanel.Visibility == Visibility.Visible) ShowTargetShares();
 
-        var cost = TradeCostSummary.For(Parse(out _), _fees);
+        var lots = Parse(out _);
+        var cost = TradeCostSummary.For(lots, _fees);
         if (cost.BuyShares == 0)
         {
             SummaryText.Text = "还没有有效的买入记录";
             return;
         }
 
+        // 清仓后又买回的，成本/止亏价只算本轮（同"主动仓"页，见 TradeRounds），之前各轮单独报一行。
+        // 底仓不切：那页的列表还是累计口径，窗口单独切会对不上。
+        double? priorNet = null;
+        if (CorePositionPlanPanel.Visibility != Visibility.Visible && cost.RemainingShares > 0
+            && TradeRounds.Split(lots) is { Count: > 1 } rounds)
+        {
+            priorNet = rounds.SkipLast(1).Sum(r => TradeCostSummary.For(r, _fees).RealizedNet ?? 0);
+            cost = TradeCostSummary.For(rounds[^1], _fees);
+        }
+
         var parts = new List<string>
         {
-            $"买入 {cost.BuyLotCount}笔 {cost.BuyShares:N0}股 均价 {cost.AvgBuyPrice:F2}，费用 {cost.BuyFee:N2}元，实际支出 {cost.NetCost:N0}元",
+            (priorNet is null ? "" : "本轮：") + $"买入 {cost.BuyLotCount}笔 {cost.BuyShares:N0}股 均价 {cost.AvgBuyPrice:F2}，费用 {cost.BuyFee:N2}元，实际支出 {cost.NetCost:N0}元",
             $"含费成本均价 {cost.NetAvgCost:F3}（保本价）",
         };
 
@@ -387,6 +398,7 @@ public partial class TradeLotsWindow : Window
                       (breakEven is null ? "—" : breakEven <= 0 ? "已保本（前面卖的已经把成本赚回来了）" : $"{breakEven:F3}"));
         }
         else parts.Add(remaining == 0 ? "已清仓" : $"卖出比买入多 {-remaining:N0}股⚠");
+        if (priorNet is { } prior) parts.Add($"之前各轮（已清仓）已实现 {prior:+#,0;-#,0;0}元，不摊进本轮成本和止亏价");
         SummaryText.Text = string.Join("\n", parts);
     }
 

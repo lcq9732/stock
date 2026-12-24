@@ -1,3 +1,5 @@
+using StockPlatform.Logic.Services;
+
 namespace StockPlatform.Logic.Models;
 
 /// <summary>Frozen snapshot of one CriterionResult at pick time — kept alongside the entry so the
@@ -163,7 +165,8 @@ public class WatchlistEntry
     [System.Text.Json.Serialization.JsonIgnore]
     public int TotalBuyShares => Aggregate(BuyLots).Shares;
 
-    /// <summary>加权平均买入成本——**持仓成本价**，晨检的止损/止盈线都按它算。</summary>
+    /// <summary>**累计**的加权平均买入价（所有轮次混在一起）。持仓的成本价要用
+    /// <see cref="CurrentAvgBuyPrice"/>——清仓后又买回的票，这个数会把上一轮也算进来。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public double? AvgBuyPrice => Aggregate(BuyLots).Avg;
 
@@ -173,7 +176,7 @@ public class WatchlistEntry
     [System.Text.Json.Serialization.JsonIgnore]
     public double? AvgSellPrice => Aggregate(SellLots).Avg;
 
-    /// <summary>首次买入日期——晨检算"买入后最高收盘"的起点用它（最早的峰值最高，止损最保守）。</summary>
+    /// <summary>有史以来第一笔买入的日期。当前持仓从哪天开始要用 <see cref="CurrentFirstBuyDate"/>。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public DateTime? FirstBuyDate => Aggregate(BuyLots).First;
 
@@ -207,6 +210,50 @@ public class WatchlistEntry
     public double? RealizedPnl => HasBought && AvgSellPrice is > 0 && TotalSellShares > 0
         ? (AvgSellPrice.Value - AvgBuyPrice!.Value) * TotalSellShares
         : null;
+
+    // ── 本轮（2026-12-24新增）：清仓后又买回的票，成本/起点只看最近这一轮，见 TradeRounds ──
+
+    /// <summary>最近一轮的成交；没有有效成交时为空。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<TradeLot> CurrentRoundLots => TradeRounds.Split(Lots) is { Count: > 0 } r ? r[^1] : [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<TradeLot> CurrentBuyLots => CurrentRoundLots.Where(l => l.Side == TradeSide.Buy).ToList();
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<TradeLot> CurrentSellLots => CurrentRoundLots.Where(l => l.Side == TradeSide.Sell).ToList();
+
+    /// <summary>本轮的加权平均买入价——**持仓成本价**，晨检的止盈线和浮盈都按它算。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? CurrentAvgBuyPrice => Aggregate(CurrentBuyLots).Avg;
+
+    /// <summary>本轮第一笔买入的日期——晨检算"买入后最高收盘"和持有天数的起点。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime? CurrentFirstBuyDate => Aggregate(CurrentBuyLots).First;
+
+    /// <summary>本轮已卖出部分的已实现盈亏（不含费）；本轮没卖过、或股数未知时为 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? CurrentRealizedPnl
+    {
+        get
+        {
+            var sell = Aggregate(CurrentSellLots);
+            return sell.Shares > 0 && CurrentAvgBuyPrice is { } cost ? (sell.Avg!.Value - cost) * sell.Shares : null;
+        }
+    }
+
+    /// <summary>本轮之前各轮（都已清仓）的已实现盈亏合计（不含费）；只有一轮时为 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double? PriorRoundsPnl
+    {
+        get
+        {
+            var rounds = TradeRounds.Split(Lots);
+            return rounds.Count > 1
+                ? rounds.SkipLast(1).SelectMany(r => r).Sum(l => l.Price * l.Shares * (l.Side == TradeSide.Sell ? 1 : -1))
+                : null;
+        }
+    }
 
     /// <summary>把老数据（单笔 BuyDate/BuyPrice/Shares/SellDate/SellPrice）补成 <see cref="Lots"/> 里的
     /// 一买一卖。幂等：已经有 Lots 就什么都不做，所以每次加载都调一遍没关系。加载时调用
@@ -243,7 +290,8 @@ public class WatchlistEntry
     /// 让老版本 exe 读同一份 JSON 时看到的持仓/平仓状态跟新版一致。</summary>
     public void SyncLegacyFromLots()
     {
-        var buy = Aggregate(BuyLots);
+        // 持仓中只给本轮的成本/起点；已平仓给全部轮次的累计（交易留痕）。
+        var buy = Aggregate(IsHoldingPosition ? CurrentBuyLots : BuyLots);
         var sell = Aggregate(SellLots);
 
         BuyDate = buy.First;

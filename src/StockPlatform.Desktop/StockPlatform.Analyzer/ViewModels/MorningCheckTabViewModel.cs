@@ -187,7 +187,7 @@ public class MorningStockRowViewModel
         (StatusText, StatusColor) = IsHolding ? ("持仓", (Brush)ThemeBrushes.Firebrick)
                                   : IsClosed ? ("已平仓", ThemeBrushes.SteelBlue)
                                   : ("待买", ThemeBrushes.Gray);   // 在主动仓里但还没有买入记录=打算买、还没买
-        var basisDate = IsHolding ? (entry.FirstBuyDate ?? entry.DataDate) : entry.DataDate;
+        var basisDate = IsHolding ? (entry.CurrentFirstBuyDate ?? entry.DataDate) : entry.DataDate;
         DataDate = basisDate.ToString("yyyy-MM-dd") + (IsHolding ? "买" : "");
         Compute(entry, basisDate, barRepository, shareholderRepository, financialRepository);
     }
@@ -236,8 +236,9 @@ public class MorningStockRowViewModel
             VolatilityValue = volatility;
         }
 
-        // 涨跌基准：持仓=加权平均买入价（金字塔式建仓的真实成本），观察/已平仓=自选那天的收盘价。
-        double basisPrice = IsHolding ? entry.AvgBuyPrice!.Value : entry.PriceAtPick;
+        // 涨跌基准：持仓=**本轮**加权平均买入价（金字塔式建仓的真实成本；清仓后又买回的不算上一轮，
+        // 见 TradeRounds），观察/已平仓=自选那天的收盘价。
+        double basisPrice = IsHolding ? entry.CurrentAvgBuyPrice!.Value : entry.PriceAtPick;
         double? sinceBasisPct = null;
         if (basisPrice > 0)
         {
@@ -260,8 +261,10 @@ public class MorningStockRowViewModel
                 PnlValue = pnl;
             }
             // 分批卖出的：已经落袋的那部分金额是锁定的，跟剩余仓位的浮盈分开报，别混成一个数。
-            if (entry.RealizedPnl is { } realized)
+            if (entry.CurrentRealizedPnl is { } realized)
                 PnlText += $"，已落袋{(realized >= 0 ? "+" : "")}{realized:N0}元";
+            if (entry.PriorRoundsPnl is { } prior)
+                PnlText += $"，前几轮{(prior >= 0 ? "+" : "")}{prior:N0}元";
             PnlColor = SincePickColor;
         }
         else if (IsClosed)
@@ -331,7 +334,7 @@ public class MorningStockRowViewModel
         bool chenFeng = IsHolding && Methods.Contains(ProfitableSmallCapTabViewModel.MethodName);
         if (chenFeng)
         {
-            var buys = entry.BuyLots.OrderBy(l => l.Date).ToList();
+            var buys = entry.CurrentBuyLots;   // 已按日期排好；只数本轮的，上一轮清仓的不占加仓份数
             double? ttmNp = null, ttmOcf = null;
             if (financialRepository != null)
             {
@@ -343,7 +346,7 @@ public class MorningStockRowViewModel
                 AvgBuyPrice: basisPrice,
                 LastBuyPrice: buys.Count > 0 ? buys[^1].Price : basisPrice,
                 BuyLotCount: buys.Count,
-                HasSoldSinceFirstBuy: entry.SellLots.Any(l => entry.FirstBuyDate is { } fb && l.Date >= fb),
+                HasSoldSinceFirstBuy: entry.CurrentSellLots.Count > 0,
                 TtmNetProfit: ttmNp,
                 TtmOcf: ttmOcf);
             AdviceText = VolumeExitDiscipline.AdviceText(state);
@@ -390,7 +393,7 @@ public class MorningStockRowViewModel
         // 时间止损：死单占坑是收益的最大漏点——加这一条能把年化从 16.5% 提到 27.0%（低波档）。
         // 天数按波幅分：>4.5% 用15天（那档拖过15天期望从 0.98% 掉到 0.68%），其余20天
         // （低波20天的期望 1.58% 与不设时限持平，但胜率更高、少占8天，是免费的）。
-        if (IsHolding && entry.FirstBuyDate is { } firstBuy)
+        if (IsHolding && entry.CurrentFirstBuyDate is { } firstBuy)
         {
             int heldBars = bars.Count(x => x.PeriodStart >= firstBuy);
             int maxHold = volatility > 0.045 ? 15 : 20;
@@ -638,7 +641,7 @@ public class MorningCheckTabViewModel : INotifyPropertyChanged
             {
                 var basis = g.OrderByDescending(e => e.IsHoldingPosition)   // 持仓中优先
                              .ThenByDescending(e => e.HasBought)            // 其次已平仓（留痕）
-                             .ThenBy(e => e.FirstBuyDate ?? DateTime.MaxValue)
+                             .ThenBy(e => e.CurrentFirstBuyDate ?? DateTime.MaxValue)
                              .ThenBy(e => e.DataDate).ThenBy(e => e.AddedAt).First();
                 var methods = g.Select(e => e.Method).Distinct().ToList();
                 // 财报披露日是"这只票"的属性，不是"这条自选记录"的——同一只票哪条记录上填了都算，
