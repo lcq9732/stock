@@ -1,6 +1,5 @@
 ﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using StockPlatform.Analyzer.Export;
@@ -23,26 +22,12 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
     private readonly TradeFeeStore _fees;
     private double? _latestClose;
 
-    /// <summary>成本口径的汇总（含佣金/过户费/印花税）：持仓中只算**本轮**（清仓后又买回的不算上一轮，
-    /// 见 <see cref="TradeRounds"/>），已平仓算全部。费率改了或成交明细改了就重算。</summary>
+    /// <summary>这一行显示哪些成交：持仓中只看**本轮**（清仓后又买回的不含以前各轮，见 <see cref="TradeRounds"/>；
+    /// 2026-12-24 用户定：已清仓的不在表格里显示，要看就点开【交易记录】），已平仓看全部。</summary>
+    private IReadOnlyList<TradeLot> ShownLots => Entry.IsHoldingPosition ? Entry.CurrentRoundLots : Entry.Lots;
+
+    /// <summary><see cref="ShownLots"/> 的汇总（含佣金/过户费/印花税）——费率改了或成交明细改了就重算。</summary>
     private TradeCostSummary _cost;
-
-    /// <summary>全部轮次的累计汇总——只给"持仓盈亏"用：那一列回答的是"这只票总共赚了还是亏了"。</summary>
-    private TradeCostSummary _allCost;
-
-    /// <summary>本轮之前各轮的已实现盈亏（含费）；只有一轮、或已平仓时为 null。</summary>
-    private double? _priorRoundsNet;
-
-    [MemberNotNull(nameof(_cost), nameof(_allCost))]
-    private void RecomputeCost()
-    {
-        var fees = _fees.Current;
-        _allCost = TradeCostSummary.For(Entry.Lots, fees);
-        var rounds = TradeRounds.Split(Entry.Lots);
-        bool multi = Entry.IsHoldingPosition && rounds.Count > 1;
-        _cost = multi ? TradeCostSummary.For(rounds[^1], fees) : _allCost;
-        _priorRoundsNet = multi ? rounds.SkipLast(1).Sum(r => TradeCostSummary.For(r, fees).RealizedNet ?? 0) : null;
-    }
 
     public WatchlistRowViewModel(WatchlistEntry entry, IBarRepository barRepository, string conceptBoards, JsonWatchlistStore store, TradeFeeStore fees,
         StockPlatform.Logic.Models.EarningsScheduleRow? autoEarnings = null)
@@ -52,7 +37,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
         _store = store;
         AutoEarnings = autoEarnings;
         _fees = fees;
-        RecomputeCost();
+        _cost = TradeCostSummary.For(ShownLots, fees.Current);
         ComputeTracking(barRepository);
     }
 
@@ -146,7 +131,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
             if (!Entry.HasBought) return null;
             if (Entry.IsClosedTrade) return _cost.RealizedNet;
             if (_latestClose is not (> 0)) return null;
-            return _allCost.TotalPnlIfLiquidated(_latestClose.Value);
+            return _cost.TotalPnlIfLiquidated(_latestClose.Value);
         }
     }
 
@@ -183,7 +168,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
     //    【交易记录】录入，这里只显示汇总：总股数 + 加权均价。一笔都没有=观察中、还没买。 ──
 
     /// <summary>买入汇总："3笔 1,500股 均12.34"；没买过显示一支笔（见 <see cref="LotSummary"/>）。
-    /// 老数据没填股数时只显示均价。持仓中只算本轮，跟止亏价同口径；全部成交在悬停提示里。</summary>
+    /// 老数据没填股数时只显示均价。持仓中只算本轮，跟止亏价、持仓盈亏同口径。</summary>
     public string BuySummaryText => LotSummary(_cost.BuyLotCount, _cost.BuyShares, _cost.AvgBuyPrice);
 
     /// <summary>卖出汇总，格式同 <see cref="BuySummaryText"/>；一笔没卖同样显示那支笔。</summary>
@@ -287,7 +272,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
 
     /// <summary>止亏价——剩下的股票卖到这个价刚好不赚不亏（买入费用已在成本里，卖出的佣金/过户费/
     /// 印花税按这个价再扣一遍；分批卖过的把已落袋的钱也算进去了）。已清仓/没买过显示"—"。
-    /// 只管**本轮**：上一轮清仓亏的钱不摊进来（2026-12-24 用户定），那部分在"持仓盈亏"里看。</summary>
+    /// 只管**本轮**：以前清仓亏的钱不摊进来（2026-12-24 用户定）。</summary>
     public string BreakEvenText
     {
         get
@@ -317,17 +302,15 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
         {
             if (Entry.Lots.Count == 0) return "还没有成交记录——点【交易记录】录入买入/卖出（可分多笔）";
             var fees = _fees.Current;
-            var lines = Entry.Lots.OrderBy(l => l.Date).Select(l =>
+            var lines = ShownLots.OrderBy(l => l.Date).Select(l =>
                 $"{l.Date:yyyy-MM-dd}  {(l.Side == TradeSide.Buy ? "买入" : "卖出")}  {l.Price:F2}"
                 + (l.Shares > 0
                     ? $" × {l.Shares:N0}股 = {l.Price * l.Shares:N0}元，费用{fees.FeeFor(l):N2}元"
                     : "（股数未填）")).ToList();
             if (_cost.NetAvgCost is { } cost)
-                lines.Add($"—— {(_priorRoundsNet is null ? "" : "本轮")}含费成本均价 {cost:F3}（买入总支出{_cost.NetCost:N0}元 ÷ {_cost.BuyShares:N0}股）");
-            if (_priorRoundsNet is { } prior)
-                lines.Add($"之前各轮（已清仓）已实现 {(prior >= 0 ? "+" : "")}{prior:N0}元（含费），不摊进本轮成本和止亏价");
-            if (_allCost.TotalFee > 0)
-                lines.Add($"已发生费用合计 {_allCost.TotalFee:N2}元" +
+                lines.Add($"—— 含费成本均价 {cost:F3}（买入总支出{_cost.NetCost:N0}元 ÷ {_cost.BuyShares:N0}股）");
+            if (_cost.TotalFee > 0)
+                lines.Add($"已发生费用合计 {_cost.TotalFee:N2}元" +
                           (_cost.BreakEvenPrice() is { } be and > 0 ? $"；止亏价 {be:F3}（已含卖出时还要交的费用）" : ""));
             lines.Add($"费率：{fees.Describe()}");
             return string.Join("\n", lines);
@@ -355,7 +338,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
         _store.UpdateLots(Entry.Id, lots);
         Entry.Lots = lots.OrderBy(l => l.Date).ToList();
         Entry.SyncLegacyFromLots();
-        RecomputeCost();
+        _cost = TradeCostSummary.For(ShownLots, _fees.Current);
         Raise(nameof(BreakEvenText));
         Raise(nameof(BreakEvenColor));
         Raise(nameof(BuySummaryText));
@@ -370,7 +353,7 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
 
     /// <summary>持仓盈亏——**扣光费用、并把没卖的部分按现价全部卖出**来算："现在全兑现，账户里到底
     /// 多出/少掉多少钱"。买入的佣金/过户费已经在成本里，卖出那头的佣金/过户费/印花税按现价再扣一遍；
-    /// 分批卖过的、以及之前各轮清仓的，已经落袋的钱也算在里面。收益率按买入总支出算。
+    /// 分批卖过的，已经落袋的钱也算在里面。收益率按买入总支出算。只算本轮，不含以前清仓的。
     ///
     /// 三种状态：没买过=观察中；已全部卖出=已平仓（就是最终已实现结果）；持仓中=按现价全卖的结果。
     /// 股数没填的老数据摊不出费用，退回纯价格口径并标注。
@@ -394,15 +377,12 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
 
             if (_latestClose is not (> 0)) return "无最新价";
 
-            var total = _allCost.TotalPnlIfLiquidated(_latestClose.Value) ?? 0;
-            var totalPct = _allCost.TotalPnlPctIfLiquidated(_latestClose.Value) ?? 0;
+            var total = _cost.TotalPnlIfLiquidated(_latestClose.Value) ?? 0;
+            var totalPct = _cost.TotalPnlPctIfLiquidated(_latestClose.Value) ?? 0;
             var text = $"{(total >= 0 ? "+" : "")}{total:N0}元（{(totalPct >= 0 ? "+" : "")}{totalPct:F2}%）";
             // 分批卖过的：顺带标一下其中已经落袋的部分，剩下的才是还浮着的。
-            if (_cost.RealizedNet is not null || _priorRoundsNet is not null)
-            {
-                var r = (_cost.RealizedNet ?? 0) + (_priorRoundsNet ?? 0);
+            if (_cost.RealizedNet is { } r)
                 text += $"，其中已落袋{(r >= 0 ? "+" : "")}{r:N0}元";
-            }
             return text;
         }
     }
@@ -429,9 +409,8 @@ public class WatchlistRowViewModel : ISelectableRow, INotifyPropertyChanged
             if (Entry.IsClosedTrade)
                 return (_cost.RealizedNetPct ?? Entry.RealizedPct) >= 0 ? ThemeBrushes.Red : ThemeBrushes.Green;
             if (_latestClose is not (> 0)) return ThemeBrushes.Gray;
-            // 含费口径：按现价全卖是赚是亏。只有一轮时跟"现价 vs 止亏价"是同一回事；清仓后又买回的
-            // 两者可能不同色——这里含之前各轮的盈亏，止亏价只管本轮。
-            var pnl = _allCost.TotalPnlIfLiquidated(_latestClose.Value)
+            // 含费口径：按现价全卖是赚是亏（跟"现价 vs 止亏价"是同一回事）。
+            var pnl = _cost.TotalPnlIfLiquidated(_latestClose.Value)
                       ?? (_latestClose.Value - (Entry.AvgBuyPrice ?? 0));
             return pnl >= 0 ? ThemeBrushes.Red : ThemeBrushes.Green;
         }

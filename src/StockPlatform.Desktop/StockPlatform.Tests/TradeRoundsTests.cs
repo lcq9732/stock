@@ -70,7 +70,6 @@ public class TradeRoundsTests
         Assert.Equal(200, e.RemainingShares);
         Assert.Null(e.CurrentRealizedPnl);
         Assert.Empty(e.CurrentSellLots);
-        Assert.Equal(-3975, e.PriorRoundsPnl!.Value, 6);
     }
 
     [Fact]
@@ -115,7 +114,7 @@ public class TradeRoundsTests
         Assert.Equal(e.AvgBuyPrice, e.CurrentAvgBuyPrice);
         Assert.Equal(e.FirstBuyDate, e.CurrentFirstBuyDate);
         Assert.Equal(e.RealizedPnl!.Value, e.CurrentRealizedPnl!.Value, 9);
-        Assert.Null(e.PriorRoundsPnl);
+        Assert.Equal(e.Lots.Count, e.CurrentRoundLots.Count);
     }
 
     [Fact]

@@ -242,19 +242,6 @@ public class WatchlistEntry
         }
     }
 
-    /// <summary>本轮之前各轮（都已清仓）的已实现盈亏合计（不含费）；只有一轮时为 null。</summary>
-    [System.Text.Json.Serialization.JsonIgnore]
-    public double? PriorRoundsPnl
-    {
-        get
-        {
-            var rounds = TradeRounds.Split(Lots);
-            return rounds.Count > 1
-                ? rounds.SkipLast(1).SelectMany(r => r).Sum(l => l.Price * l.Shares * (l.Side == TradeSide.Sell ? 1 : -1))
-                : null;
-        }
-    }
-
     /// <summary>把老数据（单笔 BuyDate/BuyPrice/Shares/SellDate/SellPrice）补成 <see cref="Lots"/> 里的
     /// 一买一卖。幂等：已经有 Lots 就什么都不做，所以每次加载都调一遍没关系。加载时调用
     /// （<see cref="JsonWatchlistStore"/>），下次保存时这份迁移结果就一起落盘了。

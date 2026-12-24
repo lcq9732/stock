@@ -381,7 +381,7 @@ public partial class TradeLotsWindow : Window
 
         var parts = new List<string>
         {
-            (priorNet is null ? "" : "本轮：") + $"买入 {cost.BuyLotCount}笔 {cost.BuyShares:N0}股 均价 {cost.AvgBuyPrice:F2}，费用 {cost.BuyFee:N2}元，实际支出 {cost.NetCost:N0}元",
+            $"买入 {cost.BuyLotCount}笔 {cost.BuyShares:N0}股 均价 {cost.AvgBuyPrice:F2}，费用 {cost.BuyFee:N2}元，实际支出 {cost.NetCost:N0}元",
             $"含费成本均价 {cost.NetAvgCost:F3}（保本价）",
         };
 
@@ -398,7 +398,7 @@ public partial class TradeLotsWindow : Window
                       (breakEven is null ? "—" : breakEven <= 0 ? "已保本（前面卖的已经把成本赚回来了）" : $"{breakEven:F3}"));
         }
         else parts.Add(remaining == 0 ? "已清仓" : $"卖出比买入多 {-remaining:N0}股⚠");
-        if (priorNet is { } prior) parts.Add($"之前各轮（已清仓）已实现 {prior:+#,0;-#,0;0}元，不摊进本轮成本和止亏价");
+        if (priorNet is { } prior) parts.Add($"以前已清仓：{prior:+#,0;-#,0;0}元");
         SummaryText.Text = string.Join("\n", parts);
     }
 

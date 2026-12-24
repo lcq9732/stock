@@ -263,8 +263,6 @@ public class MorningStockRowViewModel
             // 分批卖出的：已经落袋的那部分金额是锁定的，跟剩余仓位的浮盈分开报，别混成一个数。
             if (entry.CurrentRealizedPnl is { } realized)
                 PnlText += $"，已落袋{(realized >= 0 ? "+" : "")}{realized:N0}元";
-            if (entry.PriorRoundsPnl is { } prior)
-                PnlText += $"，前几轮{(prior >= 0 ? "+" : "")}{prior:N0}元";
             PnlColor = SincePickColor;
         }
         else if (IsClosed)
