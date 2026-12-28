@@ -759,6 +759,29 @@
                             </TextBlock>
                         </DockPanel>
                     </DataTemplate>
+                    <!-- 一行日程：从公告来的（减持窗口、股东会）可以点开原文，其余是普通文字。 -->
+                    <DataTemplate x:Key="Premarket.UpcomingLine">
+                        <DockPanel Margin="0,1">
+                            <TextBlock x:Name="Day" DockPanel.Dock="Left" Text="{Binding DateText}" Width="44"
+                                       Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                            <Grid>
+                                <TextBlock x:Name="Plain" Text="{Binding Text}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="Linked" TextWrapping="Wrap" Visibility="Collapsed">
+                                    <Hyperlink Style="{StaticResource Premarket.Link}" Click="PremarketNews_Click"
+                                               ToolTip="点开看公告原文（用浏览器打开巨潮的 PDF）"><Run Text="{Binding Text, Mode=OneWay}" /></Hyperlink>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding HasUrl}" Value="True">
+                                <Setter TargetName="Plain" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Linked" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding DateText}" Value="">
+                                <Setter TargetName="Day" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
                 </TabItem.Resources>
                 <DockPanel DataContext="{Binding PremarketTab}" Margin="0,10,0,0">
 
@@ -828,7 +851,7 @@
                             </ItemsControl>
                         </WrapPanel>
                         <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Theme.Foreground.Muted}"
-                                   Text="价位和预案只是参考线，没有回测过，也不预测涨跌；公告按标题分轻重，不代表利好利空。日程不含减持计划和股东会，那两样要看公告原文。" />
+                                   Text="价位和预案只是参考线，没有回测过，也不预测涨跌；公告按标题分轻重，不代表利好利空。减持窗口、股东会日期是程序从公告原文里读的，要紧的请点开原文核对。" />
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -905,15 +928,18 @@
                                                     </DockPanel>
                                                     <DockPanel Margin="0,6,0,0">
                                                         <TextBlock DockPanel.Dock="Left" Text="日程" Style="{StaticResource Premarket.Label}" />
-                                                        <TextBlock Text="{Binding UpcomingText}" TextWrapping="Wrap">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding HasUpcoming}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Muted}" /></DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding NoUpcomingText}" Foreground="{DynamicResource Theme.Foreground.Muted}" TextWrapping="Wrap">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding HasUpcoming}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <ItemsControl ItemsSource="{Binding Upcoming}" ItemTemplate="{StaticResource Premarket.UpcomingLine}" />
+                                                        </StackPanel>
                                                     </DockPanel>
                                                 </StackPanel>
                                                 <!-- 右：价位、资金、怎么应对 -->

@@ -66,7 +66,8 @@ public sealed class CninfoStockAnnouncementProvider : IStockAnnouncementProvider
     }
 
     public async Task<IReadOnlyList<StockAnnouncement>> QueryAsync(
-        IReadOnlyList<(string Code, string OrgId)> stocks, DateOnly from, DateOnly to, CancellationToken ct = default)
+        IReadOnlyList<(string Code, string OrgId)> stocks, DateOnly from, DateOnly to,
+        string? titleKeyword = null, CancellationToken ct = default)
     {
         if (stocks.Count == 0) return [];
         if (stocks.Count > MaxStocksPerQuery)
@@ -85,6 +86,7 @@ public sealed class CninfoStockAnnouncementProvider : IStockAnnouncementProvider
             {
                 Content = new FormUrlEncodedContent(new Dictionary<string, string>
                 {
+                    ["searchkey"] = titleKeyword ?? "",
                     ["stock"] = string.Join(";", stocks.Select(s => $"{s.Code},{s.OrgId}")),
                     ["pageNum"] = p.ToString(CultureInfo.InvariantCulture),
                     ["pageSize"] = PageSize.ToString(CultureInfo.InvariantCulture),

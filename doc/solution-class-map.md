@@ -468,6 +468,10 @@ flowchart LR
     WA["WatchedAnnouncementTask<br/>巨潮 · 只抓关注的票"]
     OQ["OverseasQuoteTask<br/>腾讯 · 8 个外盘标的"]
     AN[("Announcement<br/>AnnouncementFetchState")]
+    TS["AnnouncementTextStep<br/>下载减持、股东会原文"]
+    DX["AnnouncementDateExtractor<br/>认标题 · 抠日期"]
+    AE[("AnnouncementText<br/>AnnouncementEvent")]
+    WA --> TS --> DX --> AE
     OT[("OverseasQuote")]
     WA --> AN
     OQ --> OT
@@ -477,6 +481,8 @@ flowchart LR
     KP["KeyPriceLevels<br/>压力 / 支撑"]
     AT["AnnouncementTriage<br/>标题分三档"]
     PC["PremarketPlanComposer<br/>判新旧 · 写预案 · 排序"]
+    SC["AnnouncementSchedule<br/>减持窗口、股东会 → 日程"]
+    SC --> PC
     MC["MorningStockRowViewModel.ForStock<br/>晨检纪律，两页共用"]
     UI["PremarketTabViewModel"]
     PS --> PC
@@ -486,6 +492,8 @@ flowchart LR
     PC --> UI
   end
   AN --> PC
+  AN --> SC
+  AE --> SC
   OT --> UI
 ```
 

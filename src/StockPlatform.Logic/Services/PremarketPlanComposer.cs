@@ -71,12 +71,12 @@ public static class PremarketPlanComposer
             : IsFresh(ok, now) ? null
             : $"公告只抓到 {ok:MM-dd HH:mm}，之后的不知道";
 
-        var upcoming = s.Upcoming.Where(u => u.Date >= today && u.Date <= today.AddDays(UpcomingDays))
-            .OrderBy(u => u.Date).ToList();
+        var upcoming = s.Upcoming.Where(u => u.Pinned || u.Date >= today && u.Date <= today.AddDays(UpcomingDays))
+            .OrderBy(u => !u.Pinned).ThenBy(u => u.Date).ToList();
 
         // 排序：新的重点公告、触发纪律 → 其它新公告、一周内有日程 → 没事的
         int rank = news.Any(n => n.Tier == AnnouncementTier.Key) || s.Discipline is { IsUrgent: true } ? 0
-            : news.Count > 0 || upcoming.Any(u => u.Date <= today.AddDays(SoonDays)) ? 1 : 2;
+            : news.Count > 0 || upcoming.Any(u => !u.Pinned && u.Date <= today.AddDays(u.SoonWithin)) ? 1 : 2;
 
         return new PremarketCard(s.Code, s.Name, s.Role, s.AlsoCore, s.Levels, news, routine, recentKey, problem,
             upcoming, MoneyText(s.MainNet), PlanOf(s, gate, upcoming, today), rank < 2, rank);
@@ -98,7 +98,7 @@ public static class PremarketPlanComposer
             if (d.AdviceText is { Length: > 0 } and not "—") plan.Add($"晨检参考价：{d.AdviceText}");
         }
 
-        if (upcoming.FirstOrDefault(u => u.Date <= today.AddDays(3)) is { } soon)
+        if (upcoming.FirstOrDefault(u => !u.Pinned && u.Date <= today.AddDays(3)) is { } soon)
             plan.Add($"三天内有事：{soon.Date:MM-dd} {soon.Text}");
 
         if (s.Role == PremarketRole.Candidate && gate == MarketGate.Closed)

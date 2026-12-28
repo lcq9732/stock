@@ -65,6 +65,8 @@
 | 公告 | `OrderWinAnnouncement` | 中标/订单类公告 |
 |  | `Announcement` 🆕 | **关注的票的全部公告标题**（自选 + 主动仓 + 底仓，不是全市场；巨潮） |
 |  | `AnnouncementFetchState` 🆕 | 上面那张表每只票抓到哪了（区分"没公告"和"没抓到"） |
+|  | `AnnouncementText` 🆕 | 其中减持计划、股东会通知的原文文字 |
+|  | `AnnouncementEvent` 🆕 | 从原文读出的减持窗口、开会日、股权登记日 |
 | 外盘 | `OverseasQuote` 🆕 | 美股、港股几个指数和龙头的日行情（腾讯，8 个标的） |
 | 抓取状态 | `MissingBarConfirmed` | 逐日白名单："这天数据源确实没有"（区分停牌 vs 漏抓） |
 |  | `BarProbeFloor` 🆕 | 逐段水位："这天之前数据源没有该票K线"（省掉往年回补的重复空跑） |
@@ -1538,7 +1540,7 @@ K线族之前：名册刚刷新完，算出来的候选最准，而新摘牌的�
 
 ### Announcement — 关注的票的全部公告（2026-12-28 新增）
 **数据源**：巨潮 `hisAnnouncement/query`。**更新**：【自选公告】，每次回看 7 天，票第一次进名单时回补 90 天。
-只含自选、主动仓、底仓里的票；移出名单的旧行留着、不再更新。只有标题和 PDF 链接，没有正文。
+只含自选、主动仓、底仓里的票；移出名单的旧行留着、不再更新。减持类公告另外回补 150 天。这张表只有标题和 PDF 链接，正文见 `AnnouncementText`。
 
 | 字段 | 类型 | 含义 |
 |---|---|---|
@@ -1561,6 +1563,30 @@ K线族之前：名册刚刷新完，算出来的候选最准，而新摘牌的�
 | code | TEXT | 6位代码（主键） |
 | covered_from | TEXT | 从哪天起是抓全的 |
 | last_ok_at | TEXT | 最近一次抓成功的时刻 |
+| reduction_from | TEXT | 减持类公告从哪天起是抓全的；空＝还没补过那 150 天 |
+
+### AnnouncementText — 减持计划、股东会通知的原文（2026-12-28 新增）
+**数据源**：`Announcement.url` 那份 PDF 转成的文字。**更新**：【自选公告】每轮末尾，只下还没有的。
+存着是为了提取规则改了能在本地重抠，不用重新下载。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| announcement_id / code | TEXT | 对应 `Announcement`（主键） |
+| kind | TEXT | `ReductionPlan` 减持计划 / `ShareholderMeeting` 股东会通知 |
+| content | TEXT | 原文文字；**空串＝取不到文字**（扫描件、链接失效），不再重试 |
+| extract_ver | INTEGER | 用第几版规则抠的，见 `AnnouncementDateExtractor.Version` |
+| fetched_at | TEXT | 下载时刻 |
+
+### AnnouncementEvent — 从公告原文读出的日期（2026-12-28 新增）
+`AnnouncementText` 有、这里没有＝**没读出来**，不是没有计划。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| announcement_id / code / seq | TEXT / TEXT / INTEGER | 主键；一份公告可能有几个窗口 |
+| start_date / end_date | TEXT | 减持窗口的头尾；股东会两列都是开会日 |
+| record_date | TEXT | 股东会的股权登记日 |
+| max_pct | REAL | 减持：最大一笔占总股本 %；空＝没读出来，不是 0。**不是几位股东的合计** |
+| is_estimated | INTEGER | 1＝公告没写明起止日，按交易日历推的，误差 1~2 天 |
 
 ---
 

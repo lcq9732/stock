@@ -159,7 +159,13 @@ public partial class MainWindow : Window
     /// <summary>用默认浏览器打开公告 PDF。程序自己不联网，只在人点了之后交给浏览器。</summary>
     private void PremarketNews_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkContentElement)?.DataContext is not PremarketNewsLine { Url: { } url }) return;
+        var url = (sender as FrameworkContentElement)?.DataContext switch
+        {
+            PremarketNewsLine n => n.Url,
+            PremarketUpcomingLine u => u.Url,
+            _ => null,
+        };
+        if (url is null) return;
         // 地址来自库里存的接口数据，只放行巨潮的 http 链接，别的一律不交给系统去打开
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
             || uri.Host != "static.cninfo.com.cn") return;

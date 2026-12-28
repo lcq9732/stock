@@ -675,6 +675,13 @@ public partial class App : Application
                     : new CninfoStockAnnouncementProvider(
                         new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
                 new SqliteStockAnnouncementRepository(paths.CurrentDb),
+                new AnnouncementTextStep(
+                    offlineMock
+                        ? new MockAnnouncementTextProvider()
+                        : new CninfoAnnouncementTextProvider(
+                            new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(0.5))),
+                    new SqliteAnnouncementTextRepository(paths.CurrentDb),
+                    new SqlitePremarketSource(paths.CurrentDb).ReadTradingDays),
                 () => WatchedCodes.Read(paths)));
         taskRegistry.Register(FetchActionId.FetchOverseasQuote,
             () => new OverseasQuoteTask(

@@ -64,7 +64,10 @@ public sealed class SqliteStockAnnouncementRepository(string dbFilePath) : IStoc
         {
             cmd.Transaction = tx;
             // covered_from 只往前推不往后退：这轮只看了 7 天，不等于以前补的 90 天没了
-            cmd.CommandText = """
+            // 只查了减持的那批只记减持水位，不碰 last_ok_at——否则全部公告没抓到时页面会以为抓到了
+            cmd.CommandText = batch.ReductionOnly ? """
+                UPDATE AnnouncementFetchState SET reduction_from = MIN(COALESCE(reduction_from, $f), $f) WHERE code = $c;
+                """ : """
                 INSERT INTO AnnouncementFetchState (code, covered_from, last_ok_at) VALUES ($c, $f, $at)
                 ON CONFLICT(code) DO UPDATE SET
                     covered_from = MIN(covered_from, excluded.covered_from), last_ok_at = excluded.last_ok_at;
@@ -92,11 +95,14 @@ public sealed class SqliteStockAnnouncementRepository(string dbFilePath) : IStoc
         using var conn = Open(readOnly: true);
         if (!SqliteSchema.TableExists(conn, "AnnouncementFetchState")) return result;
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT code, covered_from, last_ok_at FROM AnnouncementFetchState;";
+        cmd.CommandText = SqliteSchema.ColumnExists(conn, "AnnouncementFetchState", "reduction_from")
+            ? "SELECT code, covered_from, last_ok_at, reduction_from FROM AnnouncementFetchState;"
+            : "SELECT code, covered_from, last_ok_at, NULL FROM AnnouncementFetchState;";
         using var r = cmd.ExecuteReader();
         while (r.Read())
             result[r.GetString(0)] = new AnnouncementFetchState(r.GetString(0),
-                DateOnly.ParseExact(r.GetString(1), DayFormat, CultureInfo.InvariantCulture), Time(r.GetString(2)));
+                DateOnly.ParseExact(r.GetString(1), DayFormat, CultureInfo.InvariantCulture), Time(r.GetString(2)),
+                r.IsDBNull(3) ? null : DateOnly.ParseExact(r.GetString(3), DayFormat, CultureInfo.InvariantCulture));
         return result;
     }
 

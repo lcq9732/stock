@@ -985,11 +985,12 @@ public static class FetchTaskCatalog
 
         new(FetchActionId.FetchWatchedAnnouncements, "自选公告", "巨潮", QuotaGroup.Mixed,
             TimeSpan.FromMinutes(1), "每日",
-            "自选、主动仓、底仓里那些票的**全部公告**（标题、日期、PDF 链接，不抓正文），给分析程序的【盘前策略】页用。\n"
+            "自选、主动仓、底仓里那些票的**全部公告**（标题、日期、PDF 链接），给分析程序的【盘前策略】页用。\n"
+            + "其中的**减持计划和股东会通知**会再下载原文，读出减持窗口、股权登记日、开会日，排进那一页的日程。\n"
             + "**建议一天跑两次**：晚上 20:30 左右一次，早上开盘前再一次——公告多在收盘后到深夜发。"
             + "同一项可以同时放进两个组。\n"
             + "**两档**：「日常增量」＝回看 7 天（停机更久就从上次抓成功那天接上）；某只票第一次进名单时自动回补 90 天。"
-            + "「首次整段回补」＝全部重抓 90 天。\n"
+            + "减持类公告另外回补 150 天（减持窗口要开四个多月）。「首次整段回补」＝全部重抓一遍。\n"
             + "⚠ 只抓关注的票，**不是全市场**。跟【中标/订单公告】（按关键词搜全市场）互不影响。",
             FetchActionParams.None,
             SupportedModes: FetchMode.Incremental | FetchMode.FirstBackfill,

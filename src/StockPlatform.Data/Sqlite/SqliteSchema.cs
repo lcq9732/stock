@@ -632,7 +632,7 @@ public static class SqliteSchema
             );
 
             -- 自选/主动仓/底仓那些票的全部公告（2026-12-28，巨潮，见 doc/premarket-plan-design.md）。
-            -- ⚠ 只有**关注的票**，不是全市场；正文不存，只留 PDF 链接。
+            -- ⚠ 只有**关注的票**，不是全市场。正文只存减持计划和股东会通知的，在 AnnouncementText。
             -- first_seen 只在第一次入库时写，重抓不更新——"是不是新公告"看它，不看 publish_time
             -- （巨潮常把晚上发的记成第二天零点）。
             CREATE TABLE IF NOT EXISTS Announcement (
@@ -660,7 +660,32 @@ public static class SqliteSchema
             CREATE TABLE IF NOT EXISTS AnnouncementFetchState (
                 code         TEXT PRIMARY KEY,
                 covered_from TEXT NOT NULL,      -- 从哪天起是抓全的
-                last_ok_at   TEXT NOT NULL       -- 最近一次抓成功的时刻
+                last_ok_at   TEXT NOT NULL,      -- 最近一次抓成功的时刻
+                reduction_from TEXT              -- 减持类公告从哪天起是抓全的；空＝还没补过那 150 天
+            );
+
+            -- 减持计划、股东会通知的原文文字（2026-12-28，同上 §11）。存着是为了规则改了能在本地重抠，不用重新下载。
+            CREATE TABLE IF NOT EXISTS AnnouncementText (
+                announcement_id TEXT NOT NULL,
+                code            TEXT NOT NULL,
+                kind            TEXT NOT NULL,   -- ReductionPlan / ShareholderMeeting
+                content         TEXT NOT NULL,   -- 空串＝原文取不到文字（扫描件、链接失效），不再重试
+                extract_ver     INTEGER NOT NULL,-- 用第几版规则抠的，见 AnnouncementDateExtractor.Version
+                fetched_at      TEXT NOT NULL,
+                PRIMARY KEY (announcement_id, code)
+            );
+
+            -- 从原文抠出来的日期。AnnouncementText 有、这里没有＝没读出来，页面要明说。
+            CREATE TABLE IF NOT EXISTS AnnouncementEvent (
+                announcement_id TEXT NOT NULL,
+                code            TEXT NOT NULL,
+                seq             INTEGER NOT NULL,
+                start_date      TEXT NOT NULL,   -- 减持窗口第一天 / 开会日
+                end_date        TEXT NOT NULL,   -- 减持窗口最后一天 / 开会日
+                record_date     TEXT,            -- 股东会的股权登记日
+                max_pct         REAL,            -- 减持：最大一笔占总股本 %；NULL＝没读出来，不是 0
+                is_estimated    INTEGER NOT NULL,-- 1＝公告没写明起止日，按交易日历推的
+                PRIMARY KEY (announcement_id, code, seq)
             );
 
             -- 外盘行情（2026-12-28，腾讯，见 doc/premarket-plan-design.md）。标的清单在 OverseasMarketCatalog。
@@ -1316,6 +1341,7 @@ public static class SqliteSchema
         // 分红这一行是谁给的（2026-09-18）——【分红对账】会拿东财补新浪漏掉的记录
         // （实测新浪对北交所覆盖不全，1043 条缺口）。NULL＝老行＝新浪。
         // 有了它，补进来的行可追溯、可单独回滚，下次对账也知道哪些是自己补的。
+        AddColumnIfMissing(conn, "AnnouncementFetchState", "reduction_from", "TEXT");
         AddColumnIfMissing(conn, "Dividend", "source", "TEXT");
         AddColumnIfMissing(conn, "Bar", "fetched_at", "TEXT");
         AddColumnIfMissing(conn, "NetInflow", "fetched_at", "TEXT");
@@ -1527,6 +1553,14 @@ public static class SqliteSchema
 
     /// <summary>表在不在。用 sqlite_master 判：pragma_table_info 对不存在的表也返回 0 行，
     /// 跟"存在但没有列"分不开——判据模糊的代码迟早被误读。</summary>
+    internal static bool ColumnExists(SqliteConnection conn, string table, string column)
+    {
+        using var q = conn.CreateCommand();
+        q.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = $c;";
+        q.Parameters.AddWithValue("$c", column);
+        return Convert.ToInt64(q.ExecuteScalar()) > 0;
+    }
+
     internal static bool TableExists(SqliteConnection conn, string table)
     {
         using var q = conn.CreateCommand();

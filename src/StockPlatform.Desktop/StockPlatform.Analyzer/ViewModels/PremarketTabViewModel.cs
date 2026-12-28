@@ -13,6 +13,12 @@ namespace StockPlatform.Analyzer.ViewModels;
 /// <summary>卡片里的一条公告。</summary>
 public sealed record PremarketNewsLine(string DateText, string Title, string? Url, bool IsKey);
 
+/// <summary>卡片里的一行日程。从公告来的能点开原文，<paramref name="Url"/> 为空的不能点。</summary>
+public sealed record PremarketUpcomingLine(string DateText, string Text, string? Url)
+{
+    public bool HasUrl => Url is not null;
+}
+
 /// <summary>顶部外盘那一行里的一格。</summary>
 public sealed record OverseasCell(string Name, string PctText, string DateText, bool IsUp, bool IsDown, string Tip);
 
@@ -43,10 +49,11 @@ public sealed class PremarketCardViewModel(PremarketCard c)
     public string RoutineHeader => $"例行公告 {c.RoutineNews.Count} 条";
     public string RecentKeyHeader => $"近 {PremarketPlanComposer.RecentKeyDays} 天的重点公告 {c.RecentKey.Count} 条";
 
-    public string UpcomingText => c.Upcoming.Count == 0
-        ? $"未来 {PremarketPlanComposer.UpcomingDays} 天没有登记在库的日程"
-        : string.Join("\n", c.Upcoming.Select(u => $"{u.Date:MM-dd}  {u.Text}"));
+    /// <summary>一直挂着的（正开着的减持窗口）日期在文字里，前面不再放一个日期，免得看成"那天要出事"。</summary>
+    public IReadOnlyList<PremarketUpcomingLine> Upcoming { get; } =
+        c.Upcoming.Select(u => new PremarketUpcomingLine(u.Pinned ? "" : u.Date.ToString("MM-dd"), u.Text, u.Url)).ToList();
     public bool HasUpcoming => c.Upcoming.Count > 0;
+    public string NoUpcomingText => $"未来 {PremarketPlanComposer.UpcomingDays} 天没有登记在库的日程";
 
     public string AboveText => LevelText(c.Levels?.Above, "上方没有近期价位");
     public string BelowText => LevelText(c.Levels?.Below, "下方没有近期价位");
@@ -149,6 +156,7 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
         var today = DateOnly.FromDateTime(now);
         var source = new SqlitePremarketSource(_db);
         var announcements = new SqliteStockAnnouncementRepository(_db);
+        var texts = new SqliteAnnouncementTextRepository(_db);
         var states = announcements.GetStates();
 
         var tradingDays = source.ReadTradingDays(today.AddDays(-30), today);
@@ -194,7 +202,11 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
             return new PremarketStockInput(code, name, role, alsoCore, KeyPriceLevels.Compute(bars),
                 announcements.Read(code, today.AddDays(-PremarketPlanComposer.RecentKeyDays)),
                 states.GetValueOrDefault(code)?.LastOkAt,
-                source.ReadUpcoming(code, today, today.AddDays(PremarketPlanComposer.UpcomingDays)),
+                [
+                    .. source.ReadUpcoming(code, today, today.AddDays(PremarketPlanComposer.UpcomingDays)),
+                    .. AnnouncementSchedule.Build(
+                        texts.ReadDated(code, today.AddDays(-AnnouncementSchedule.ReductionLookbackDays)), today),
+                ],
                 source.ReadMainNet(code, today), note);
         }
 
@@ -218,7 +230,7 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
         };
         var scheduleAt = source.ReadScheduleFetchedAt();
         // 日程每个工作日更新一次，长假前后会隔好几天，放宽到 5 天
-        asOf.Add(new("日程", scheduleAt is { } s ? $"{s:MM-dd HH:mm} 抓的" : "没抓到",
+        asOf.Add(new("财报、解禁、分红日程", scheduleAt is { } s ? $"{s:MM-dd HH:mm} 抓的" : "没抓到",
                      scheduleAt is not { } s2 || now - s2 > TimeSpan.FromDays(5)));
 
         return new Result(cards, ordered, overseasFresh, gate,

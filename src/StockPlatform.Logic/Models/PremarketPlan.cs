@@ -18,7 +18,15 @@ public enum PremarketRole
 public enum MarketGate { Closed, Half, Open }
 
 /// <summary>接下来要防的一个日子。</summary>
-public sealed record UpcomingEvent(DateOnly Date, string Text);
+/// <param name="Url">公告原文；不是从公告来的为 null。</param>
+/// <param name="Pinned">
+/// 一直列着、不受"未来 30 天"限制，也不算"有事"——正开着的减持窗口要挂三个月，天天顶在最前面就没人看了。
+/// </param>
+public sealed record UpcomingEvent(DateOnly Date, string Text, string? Url = null, bool Pinned = false)
+{
+    /// <summary>几天之内算"有事"，排到前面。</summary>
+    public int SoonWithin { get; init; } = PremarketPlanComposer.SoonDays;
+}
 
 /// <summary>晨检已有的纪律，原样搬过来。</summary>
 /// <param name="ActionText">晨检的"今日动作"。</param>
