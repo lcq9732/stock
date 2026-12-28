@@ -721,6 +721,242 @@
                 </Grid>
             </TabItem>
 
+            <!-- 盘前策略（2026-12-28）：昨晚到今早的消息 / 接下来的日子 / 每只票的预案，见 doc/premarket-plan-design.md。
+                 跟每日晨检的分工：晨检管纪律，这页管消息和预案，纪律那几句是从晨检搬过来的、不另立一套。
+                 用卡片不用表格：一只票要说消息、日程、价位、预案四件事，塞进一行没法读。 -->
+            <TabItem Header="盘前策略">
+                <TabItem.Resources>
+                    <Style x:Key="Premarket.Label" TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Muted}" />
+                        <Setter Property="Width" Value="52" />
+                        <Setter Property="VerticalAlignment" Value="Top" />
+                    </Style>
+                    <Style x:Key="Premarket.UpDown" TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsUp}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Theme.Up}" /></DataTrigger>
+                            <DataTrigger Binding="{Binding IsDown}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Theme.Down}" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                    <Style x:Key="Premarket.Link" TargetType="Hyperlink">
+                        <Setter Property="Foreground" Value="{DynamicResource Theme.Accent.Link}" />
+                        <Setter Property="TextDecorations" Value="{x:Null}" />
+                    </Style>
+                    <!-- 一条公告：重点的加粗。只分轻重，不标利好利空。 -->
+                    <DataTemplate x:Key="Premarket.NewsLine">
+                        <DockPanel Margin="0,1">
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding DateText}" Width="44"
+                                       Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                            <TextBlock TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsKey}" Value="True"><Setter Property="FontWeight" Value="Bold" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                                <Hyperlink Style="{StaticResource Premarket.Link}" Click="PremarketNews_Click"
+                                           ToolTip="点开看公告原文（用浏览器打开巨潮的 PDF）"><Run Text="{Binding Title, Mode=OneWay}" /></Hyperlink>
+                            </TextBlock>
+                        </DockPanel>
+                    </DataTemplate>
+                </TabItem.Resources>
+                <DockPanel DataContext="{Binding PremarketTab}" Margin="0,10,0,0">
+
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="True">
+                        <Button DockPanel.Dock="Left" Content="刷新" Command="{Binding RefreshCommand}" Width="70"
+                                ToolTip="重读一遍本机的库。这一页自己不联网，要新数据得先在抓取程序里跑【自选公告】和【外盘行情】。" />
+                        <CheckBox DockPanel.Dock="Left" Content="主动仓全部" IsChecked="{Binding TrackedScope}"
+                                  VerticalAlignment="Center" Margin="16,0,0,0"
+                                  ToolTip="不勾：只看持仓（主动仓里买了还没卖完的）和底仓。&#10;勾上：再加上主动仓里打算买还没买的。" />
+                        <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Margin="16,0,0,0"
+                                   Foreground="{DynamicResource Theme.Accent}" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" />
+                    </DockPanel>
+
+                    <!-- 大环境 -->
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1" CornerRadius="4"
+                            Background="{DynamicResource Theme.Panel.Background.Soft}" Padding="10,6" Margin="0,0,0,8">
+                        <StackPanel>
+                            <WrapPanel>
+                                <TextBlock Text="外盘" Style="{StaticResource Premarket.Label}" />
+                                <ItemsControl ItemsSource="{Binding Overseas}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,18,0" ToolTip="{Binding Tip}" Background="Transparent">
+                                                <TextBlock Text="{Binding Name}" />
+                                                <TextBlock Text="{Binding PctText}" FontWeight="SemiBold" Margin="5,0" Style="{StaticResource Premarket.UpDown}" />
+                                                <TextBlock Text="{Binding DateText}" Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding OverseasProblem}" Foreground="{DynamicResource Theme.Danger.Foreground}" FontWeight="SemiBold" />
+                            </WrapPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                <TextBlock Text="大盘" Style="{StaticResource Premarket.Label}" />
+                                <TextBlock Text="{Binding GateText}" FontWeight="SemiBold"
+                                           ToolTip="跟【每日晨检】同一条规则：沪深300、创业板指是不是都在60日线上。" />
+                                <TextBlock Text="{Binding ChinextText}" Margin="18,0,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 数据截至：断网那天不写清楚，会把"没抓到"看成"没消息" -->
+                    <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                        <WrapPanel>
+                            <TextBlock Text="数据截至" Style="{StaticResource Premarket.Label}" Width="64" />
+                            <ItemsControl ItemsSource="{Binding AsOf}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Margin="0,0,20,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsStale}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Theme.Danger.Foreground}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <Run Text="{Binding Label, Mode=OneWay}" /><Run Text="：" /><Run Text="{Binding Text, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </WrapPanel>
+                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Theme.Foreground.Muted}"
+                                   Text="价位和预案只是参考线，没有回测过，也不预测涨跌；公告按标题分轻重，不代表利好利空。日程不含减持计划和股东会，那两样要看公告原文。" />
+                    </StackPanel>
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="PremarketCards" ItemsSource="{Binding Cards}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1" CornerRadius="4"
+                                            Background="{DynamicResource Theme.Panel.Background}" Padding="12,8" Margin="0,0,6,8">
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                                                <TextBlock FontSize="15" FontWeight="Bold">
+                                                    <Hyperlink Style="{StaticResource Premarket.Link}" Click="PremarketQuote_Click" ToolTip="看K线"><Run Text="{Binding Name, Mode=OneWay}" /></Hyperlink>
+                                                </TextBlock>
+                                                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <Hyperlink Style="{StaticResource Premarket.Link}" Click="PremarketDetail_Click" ToolTip="看分析详情"><Run Text="{Binding Code, Mode=OneWay}" /></Hyperlink>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding RoleText}" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                                                <TextBlock Text="{Binding CloseText}" Margin="18,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center" Style="{StaticResource Premarket.UpDown}" />
+                                                <TextBlock Text="{Binding ChangeText}" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource Premarket.UpDown}" />
+                                                <TextBlock Text="{Binding CloseDateText}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                                            </StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="24" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <!-- 左：出了什么、要防什么 -->
+                                                <StackPanel Grid.Column="0">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Left" Text="新消息" Style="{StaticResource Premarket.Label}" />
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding NewsProblem}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Danger.Foreground}">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding NewsProblem}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <TextBlock Text="没有新公告" Foreground="{DynamicResource Theme.Foreground.Muted}">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding ShowNoNews}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <ItemsControl ItemsSource="{Binding News}" ItemTemplate="{StaticResource Premarket.NewsLine}" />
+                                                            <Expander Header="{Binding RecentKeyHeader}" Margin="0,3,0,0">
+                                                                <Expander.Style>
+                                                                    <Style TargetType="Expander" BasedOn="{StaticResource {x:Type Expander}}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding RecentKey.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Expander.Style>
+                                                                <ItemsControl ItemsSource="{Binding RecentKey}" ItemTemplate="{StaticResource Premarket.NewsLine}" Margin="4,2,0,0" />
+                                                            </Expander>
+                                                            <Expander Header="{Binding RoutineHeader}" Margin="0,3,0,0">
+                                                                <Expander.Style>
+                                                                    <Style TargetType="Expander" BasedOn="{StaticResource {x:Type Expander}}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding RoutineNews.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Expander.Style>
+                                                                <ItemsControl ItemsSource="{Binding RoutineNews}" ItemTemplate="{StaticResource Premarket.NewsLine}" Margin="4,2,0,0" />
+                                                            </Expander>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <DockPanel Margin="0,6,0,0">
+                                                        <TextBlock DockPanel.Dock="Left" Text="日程" Style="{StaticResource Premarket.Label}" />
+                                                        <TextBlock Text="{Binding UpcomingText}" TextWrapping="Wrap">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding HasUpcoming}" Value="False"><Setter Property="Foreground" Value="{DynamicResource Theme.Foreground.Muted}" /></DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                                <!-- 右：价位、资金、怎么应对 -->
+                                                <StackPanel Grid.Column="2">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Left" Text="压力" Style="{StaticResource Premarket.Label}" />
+                                                        <TextBlock Text="{Binding AboveText}" TextWrapping="Wrap" />
+                                                    </DockPanel>
+                                                    <DockPanel Margin="0,2,0,0">
+                                                        <TextBlock DockPanel.Dock="Left" Text="支撑" Style="{StaticResource Premarket.Label}" />
+                                                        <TextBlock Text="{Binding BelowText}" TextWrapping="Wrap" />
+                                                    </DockPanel>
+                                                    <DockPanel Margin="0,2,0,0">
+                                                        <TextBlock DockPanel.Dock="Left" Text="资金" Style="{StaticResource Premarket.Label}" />
+                                                        <TextBlock Text="{Binding MoneyText}" TextWrapping="Wrap" />
+                                                    </DockPanel>
+                                                    <DockPanel Margin="0,6,0,0">
+                                                        <DockPanel.Style>
+                                                            <Style TargetType="DockPanel">
+                                                                <Style.Triggers>
+                                                                    <!-- 底仓没有预案：短线纪律不能误伤底仓 -->
+                                                                    <DataTrigger Binding="{Binding HasPlan}" Value="False"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </DockPanel.Style>
+                                                        <TextBlock DockPanel.Dock="Left" Text="预案" Style="{StaticResource Premarket.Label}" />
+                                                        <ItemsControl ItemsSource="{Binding Plan}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate><TextBlock Text="{Binding Mode=OneWay}" TextWrapping="Wrap" Margin="0,1" /></DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </DockPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+
             <!-- 观察项（2026-09-11）：L0 兜底 / L1 派生 / L2 手写 三层，见 doc/watch-item-design.md。
                  产出是"触发"，清单只是让人看见现在在盯什么、为什么盯。
                  手写项在这里只读——由人直接编辑 watch/items.json，不给随手加的输入框是有意的

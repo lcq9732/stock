@@ -90,6 +90,17 @@ public class StockDayBarBackfillTests : IDisposable
         _bars.InsertOrRefreshUnconfirmed(rows);
     }
 
+    /// <summary>
+    /// 今天之前最近的一个工作日，拿来当检查日。**不能直接用昨天**：<see cref="MockBarFetcher"/> 不造周末的K线，
+    /// 昨天是周末时那一行本来就不会被重写——"该重写"的测试必红，"不该重写"的测试空过。
+    /// </summary>
+    private static DateTime LastWeekdayBeforeToday()
+    {
+        var d = DateTime.Today.AddDays(-1);
+        while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(-1);
+        return d;
+    }
+
     /// <summary>这只票在这一天的成交量；<see cref="MarkerVolume"/> 就是"这一行没被重写过"。</summary>
     private double? VolumeOn(string code, DateTime day)
         => Stored(code).FirstOrDefault(b => b.PeriodStart.Date == day.Date)?.Volume;
@@ -268,7 +279,7 @@ public class StockDayBarBackfillTests : IDisposable
     {
         Roster("600000");
         AlreadyUpToDate("600000");
-        var day = DateTime.Today.AddDays(-1);
+        var day = LastWeekdayBeforeToday();
 
         await RunAsync(new TaskRunArgs(Mode: FetchMode.FirstBackfill,
                                        YearStart: DateTime.Today.Year - 1));
@@ -282,7 +293,7 @@ public class StockDayBarBackfillTests : IDisposable
     {
         Roster("600000");
         AlreadyUpToDate("600000");
-        var day = DateTime.Today.AddDays(-1);
+        var day = LastWeekdayBeforeToday();
 
         await RunAsync(new TaskRunArgs(Mode: FetchMode.FirstBackfill,
                                        YearStart: DateTime.Today.Year - 1, OverwriteQfq: true));
@@ -296,7 +307,7 @@ public class StockDayBarBackfillTests : IDisposable
     {
         Roster("600000");
         AlreadyUpToDate("600000");
-        var day = DateTime.Today.AddDays(-1);
+        var day = LastWeekdayBeforeToday();
 
         await RunAsync(new TaskRunArgs(Mode: FetchMode.Incremental, OverwriteQfq: true));
 

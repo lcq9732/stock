@@ -458,6 +458,37 @@ flowchart LR
 `SqliteStockEventSource` 是给**阅读**用的——把来龙去脉讲成人话。
 两者取同一批表但形状完全不同，合成一个会互相将就。
 
+### 图 F2c · 盘前策略那条线（2026-12-28）
+
+设计见 [盘前策略页设计](premarket-plan-design.md)。只列消息、日程和参考价位，不预测涨跌。
+
+```mermaid
+flowchart LR
+  subgraph F["Fetcher 侧"]
+    WA["WatchedAnnouncementTask<br/>巨潮 · 只抓关注的票"]
+    OQ["OverseasQuoteTask<br/>腾讯 · 8 个外盘标的"]
+    AN[("Announcement<br/>AnnouncementFetchState")]
+    OT[("OverseasQuote")]
+    WA --> AN
+    OQ --> OT
+  end
+  subgraph A["Analyzer 侧（只读库，不联网）"]
+    PS["SqlitePremarketSource<br/>日程 · 主力资金 · 除权"]
+    KP["KeyPriceLevels<br/>压力 / 支撑"]
+    AT["AnnouncementTriage<br/>标题分三档"]
+    PC["PremarketPlanComposer<br/>判新旧 · 写预案 · 排序"]
+    MC["MorningStockRowViewModel.ForStock<br/>晨检纪律，两页共用"]
+    UI["PremarketTabViewModel"]
+    PS --> PC
+    KP --> PC
+    AT --> PC
+    MC --> PC
+    PC --> UI
+  end
+  AN --> PC
+  OT --> UI
+```
+
 ### 图 F3 · 数据源与存储
 
 抓取方**只认 Logic 里的接口**，具体是新浪还是东财由 App 组装时决定
@@ -622,7 +653,7 @@ EastMoneyTerminalBoardFetcher --> EastMoneyDataCenterClient
 
 ## 2. Analyzer 方向
 
-形状跟 Fetcher 完全不同：没有调度、没有数据源，是一棵 **MainViewModel → 十五个 Tab VM** 的
+形状跟 Fetcher 完全不同：没有调度、没有数据源，是一棵 **MainViewModel → 十八个 Tab VM** 的
 扇出树。每个 Tab 自己决定读哪几个仓储、调哪个分析引擎。跨 Tab 共享的只有四样：
 `AnalyzerPaths`、`IBarRepository`、`JsonWatchlistStore`、费率与仓位设置。
 
@@ -640,7 +671,7 @@ class App {
 }
 class MainWindow {
   <<Analyzer>>
-  十五个 Tab 的壳
+  十八个 Tab 的壳
   弹出各详情窗口
 }
 class MainViewModel {
@@ -701,6 +732,7 @@ App --> MainWindow : 设为 DataContext
 App --> SqliteBarRepository : 造并 EnsureSchema
 MainWindow --> MainViewModel
 MainViewModel *-- MorningCheckTabViewModel
+MainViewModel *-- PremarketTabViewModel
 MainViewModel *-- TradePoolTabViewModel
 MainViewModel *-- CorePositionTabViewModel
 MainViewModel *-- ScreenerTabViewModel
@@ -997,9 +1029,10 @@ Evaluator --> Config
 | 类 | Project | 职责 |
 |---|---|---|
 | `App` | Analyzer | 组合根。单实例守卫与主题必须在任何窗口创建之前（否则启动闪白），然后造九个 Sqlite 仓储（K线/基本面/资金流/板块/股东/融资/财务/分红/指数成分）交给 VM。 |
-| `MainWindow` | Analyzer | 十五个 Tab 的壳，以及全部弹窗的打开点：行情详情、财务分析、个股档案、分红历史、仓位计算器、交易记录、代码规则、分析笔记。 |
+| `MainWindow` | Analyzer | 十八个 Tab 的壳，以及全部弹窗的打开点：行情详情、财务分析、个股档案、分红历史、仓位计算器、交易记录、代码规则、分析笔记。 |
 | `MainViewModel` | Analyzer | 根 VM。持有全部 Tab VM 与三个全程序单例（费率、仓位参数、笔记库），暴露本地库路径与"数据最新到哪天"，提供刷新与打开数据目录。Tab 间联动的回调接在这里。 |
 | `MorningCheckTabViewModel` | Analyzer | 每日晨检：只体检主动仓那一小撮票（底仓刻意不进），配 `StyleGauge` 出风格温度计。**纯手动刷新**——自动跑会拖垮启动和切页。 |
+| `PremarketTabViewModel` | Analyzer | 盘前策略：外盘、大盘总开关，加每只票一张卡片（新消息、日程、价位、资金、预案）。默认看持仓和底仓。首次切到页才算，在后台线程跑；纪律直接用晨检那一套。 |
 | `TradePoolTabViewModel` / `WatchlistTabViewModel` | Analyzer | 主动仓与自选股。共用同一份 `watchlist.json`，靠 `WatchlistEntry.IsInTradePool` 区分，成员变化互相回调刷新。 |
 | `CorePositionTabViewModel` / `CorePositionScreenTabViewModel` | Analyzer | 底仓（持仓记录，看股息率与累计已收股息）与底仓法（选股）。底仓单独存 `core-positions.json`。 |
 | `QueryTabViewModel` / `BoardTabViewModel` / `FactorTabViewModel` | Analyzer | 非选股法的三个页：条件查询、板块热度与成分、因子法。 |

@@ -667,6 +667,22 @@ public partial class App : Application
         taskRegistry.Register(FetchActionId.FetchIpoIssue,
             () => new IpoIssueTask(new EastMoneyIpoIssueProvider(emDataCenter),
                                    new SqliteIpoIssueRepository(paths.CurrentDb)));
+        // 【自选公告】【外盘行情】2026-12-28，见 doc/premarket-plan-design.md。给分析程序的【盘前策略】页用。
+        taskRegistry.Register(FetchActionId.FetchWatchedAnnouncements,
+            () => new WatchedAnnouncementTask(
+                offlineMock
+                    ? new MockStockAnnouncementProvider(() => WatchedCodes.Read(paths))
+                    : new CninfoStockAnnouncementProvider(
+                        new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
+                new SqliteStockAnnouncementRepository(paths.CurrentDb),
+                () => WatchedCodes.Read(paths)));
+        taskRegistry.Register(FetchActionId.FetchOverseasQuote,
+            () => new OverseasQuoteTask(
+                offlineMock
+                    ? new MockOverseasQuoteProvider()
+                    : new TencentOverseasQuoteProvider(
+                        new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
+                new SqliteOverseasQuoteRepository(paths.CurrentDb)));
         taskRegistry.Register(FetchActionId.StepSuspension,
             () => new SuspensionTask(
                 [

@@ -76,6 +76,10 @@ public class MainViewModel : INotifyPropertyChanged
     /// <summary>【观察项】页（2026-09-11）——L0/L1/L2 三层观察项的清单和触发，见 doc/watch-item-design.md。</summary>
     public WatchTabViewModel WatchTab { get; }
 
+    /// <summary>【盘前策略】页（2026-12-28）——昨晚到今早的消息、接下来的日子、每只票的预案，
+    /// 见 doc/premarket-plan-design.md。</summary>
+    public PremarketTabViewModel PremarketTab { get; }
+
     /// <summary>观察项服务。各列表页的【观察项】按钮直接拿它开单票详情窗。</summary>
     public WatchService WatchService { get; }
 
@@ -138,6 +142,8 @@ public class MainViewModel : INotifyPropertyChanged
         // 那条路径不经过页签的 ViewModel。
         WatchService = new WatchService(paths, watchlistStore, corePositionStore);
         WatchTab = new WatchTabViewModel(WatchService, NoteStore);
+        PremarketTab = new PremarketTabViewModel(paths.CurrentDb, watchlistStore, corePositionStore,
+                                                 barRepository, shareholderRepository, financialRepository);
         BottomReboundTab = new BottomReboundTabViewModel(paths, barRepository, netInflowRepository, watchlistStore);
         MidCapPullbackTab = new MidCapPullbackTabViewModel(paths, barRepository, fundamentalRepository, shareholderRepository, marginRepository, watchlistStore);
         TriangleConvergenceTab = new TriangleConvergenceTabViewModel(paths, barRepository, watchlistStore);

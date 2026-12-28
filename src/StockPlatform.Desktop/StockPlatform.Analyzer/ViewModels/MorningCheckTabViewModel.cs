@@ -192,6 +192,26 @@ public class MorningStockRowViewModel
         Compute(entry, basisDate, barRepository, shareholderRepository, financialRepository);
     }
 
+    /// <summary>
+    /// 一只票的全部自选记录 → 一行体检。挑哪条作基准的规矩只在这里写一份，
+    /// 【每日晨检】和【盘前策略】（2026-12-28）都从这里走，两页说的纪律才不会不一样。
+    /// </summary>
+    public static MorningStockRowViewModel ForStock(
+        IEnumerable<WatchlistEntry> entriesOfOneStock, IBarRepository barRepository,
+        IShareholderRepository shareholderRepository, IFinancialRepository? financialRepository)
+    {
+        var g = entriesOfOneStock.ToList();
+        var basis = g.OrderByDescending(e => e.IsHoldingPosition)   // 持仓中优先
+                     .ThenByDescending(e => e.HasBought)            // 其次已平仓（留痕）
+                     .ThenBy(e => e.CurrentFirstBuyDate ?? DateTime.MaxValue)
+                     .ThenBy(e => e.DataDate).ThenBy(e => e.AddedAt).First();
+        var methods = g.Select(e => e.Method).Distinct().ToList();
+        // 财报披露日是"这只票"的属性，不是"这条自选记录"的——同一只票哪条记录上填了都算，
+        // 取最早的那个（多条填得不一致时，按更早的提醒更保守）。
+        var earnings = g.Select(e => e.EarningsDate).Where(d => d.HasValue).Min();
+        return new MorningStockRowViewModel(basis, methods, barRepository, shareholderRepository, earnings, financialRepository);
+    }
+
     private void Compute(WatchlistEntry entry, DateTime basisDate, IBarRepository barRepository, IShareholderRepository shareholderRepository, IFinancialRepository? financialRepository)
     {
         var bars = barRepository.Query(entry.Code, Granularity.Day);
@@ -635,18 +655,7 @@ public class MorningCheckTabViewModel : INotifyPropertyChanged
         _allRows.Clear();
         _allRows.AddRange(entries
             .GroupBy(e => e.Code)
-            .Select(g =>
-            {
-                var basis = g.OrderByDescending(e => e.IsHoldingPosition)   // 持仓中优先
-                             .ThenByDescending(e => e.HasBought)            // 其次已平仓（留痕）
-                             .ThenBy(e => e.CurrentFirstBuyDate ?? DateTime.MaxValue)
-                             .ThenBy(e => e.DataDate).ThenBy(e => e.AddedAt).First();
-                var methods = g.Select(e => e.Method).Distinct().ToList();
-                // 财报披露日是"这只票"的属性，不是"这条自选记录"的——同一只票哪条记录上填了都算，
-                // 取最早的那个（多条填得不一致时，按更早的提醒更保守）。
-                var earnings = g.Select(e => e.EarningsDate).Where(d => d.HasValue).Min();
-                return new MorningStockRowViewModel(basis, methods, _barRepository, _shareholderRepository, earnings, _financialRepository);
-            })
+            .Select(g => MorningStockRowViewModel.ForStock(g, _barRepository, _shareholderRepository, _financialRepository))
             .OrderByDescending(r => r.IsHolding)   // 持仓排在待买前面——真金白银的先看
             .ThenBy(r => r.Severity).ThenBy(r => r.Code));
 

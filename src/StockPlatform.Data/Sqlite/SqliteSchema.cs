@@ -631,6 +631,52 @@ public static class SqliteSchema
                 PRIMARY KEY (code, trade_date)
             );
 
+            -- 自选/主动仓/底仓那些票的全部公告（2026-12-28，巨潮，见 doc/premarket-plan-design.md）。
+            -- ⚠ 只有**关注的票**，不是全市场；正文不存，只留 PDF 链接。
+            -- first_seen 只在第一次入库时写，重抓不更新——"是不是新公告"看它，不看 publish_time
+            -- （巨潮常把晚上发的记成第二天零点）。
+            CREATE TABLE IF NOT EXISTS Announcement (
+                announcement_id TEXT NOT NULL,
+                code            TEXT NOT NULL,
+                name            TEXT,
+                publish_time    TEXT NOT NULL,   -- yyyy-MM-dd HH:mm:ss，北京时间；一般只精确到天
+                title           TEXT NOT NULL,
+                url             TEXT,
+                org_id          TEXT,
+                adjunct_type    TEXT,
+                adjunct_size_kb REAL,
+                type_codes      TEXT,            -- 巨潮公告分类代码，|| 分隔，原样
+                column_codes    TEXT,
+                page_column     TEXT,
+                first_seen      TEXT NOT NULL,
+                is_backfill     INTEGER NOT NULL DEFAULT 0,  -- 1＝票第一次进名单时回补的，判新旧改看公告日期
+                fetched_at      TEXT,
+                PRIMARY KEY (announcement_id, code)
+            );
+            CREATE INDEX IF NOT EXISTS ix_announcement_code ON Announcement(code, publish_time);
+
+            -- 每只票的公告抓到哪了。没有新公告的票在上面那张表里一行都不会多，
+            -- 不单独记的话"没消息"和"没抓到"长得一样。
+            CREATE TABLE IF NOT EXISTS AnnouncementFetchState (
+                code         TEXT PRIMARY KEY,
+                covered_from TEXT NOT NULL,      -- 从哪天起是抓全的
+                last_ok_at   TEXT NOT NULL       -- 最近一次抓成功的时刻
+            );
+
+            -- 外盘行情（2026-12-28，腾讯，见 doc/premarket-plan-design.md）。标的清单在 OverseasMarketCatalog。
+            CREATE TABLE IF NOT EXISTS OverseasQuote (
+                symbol     TEXT NOT NULL,        -- 腾讯代码：us.IXIC / usNVDA / hkHSI
+                trade_date TEXT NOT NULL,        -- **当地**交易日
+                name       TEXT,
+                close      REAL, prev_close REAL,
+                change_pct REAL,                 -- %
+                open REAL, high REAL, low REAL,
+                quote_time TEXT,                 -- 行情时刻，当地时间
+                is_final   INTEGER,              -- 0＝抓的时候那边还没收盘
+                fetched_at TEXT,
+                PRIMARY KEY (symbol, trade_date)
+            );
+
             -- 沪深交易所官网的停复牌记录（2026-09-30，见 doc/suspension-design.md）。
             -- **取到的全存**（用户定）：股票、ETF、债券、可转债、LOF、B 股每一行都留，接口的每一列都有对应字段
             -- （上交所股票 9 列、基金 13 列、深交所 6 列）。
@@ -1481,7 +1527,7 @@ public static class SqliteSchema
 
     /// <summary>表在不在。用 sqlite_master 判：pragma_table_info 对不存在的表也返回 0 行，
     /// 跟"存在但没有列"分不开——判据模糊的代码迟早被误读。</summary>
-    private static bool TableExists(SqliteConnection conn, string table)
+    internal static bool TableExists(SqliteConnection conn, string table)
     {
         using var q = conn.CreateCommand();
         q.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=$t;";

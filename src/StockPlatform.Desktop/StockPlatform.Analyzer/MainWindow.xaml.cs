@@ -98,6 +98,9 @@ public partial class MainWindow : Window
         // 算一次全市场均线广度，每次切页都跑会顿一下。要最新的点那页的【刷新】。
         if (e.AddedItems.Count > 0 && e.AddedItems[0] is TabItem { Header: "观察项" })
             vm.WatchTab.EnsureLoaded();
+        // 盘前策略同理：第一次切进来读一次，之后点【刷新】。读库在后台，不卡界面。
+        if (e.AddedItems.Count > 0 && e.AddedItems[0] is TabItem { Header: "盘前策略" })
+            vm.PremarketTab.EnsureLoaded();
         // 每日晨检不在切Tab时自动体检（读全库+逐只算、会顿一下）——改成纯手动，用户点该Tab里的"刷新"按钮才算，
         // 这样开程序秒开、切Tab也不卡（2026-07-31 按用户要求从"启动/切Tab自动跑"改为全手动）。
         // 同理：主动仓成员变动也不自动触发晨检重算（见 MainViewModel 里 TradePoolChanged 的接线）。
@@ -137,6 +140,37 @@ public partial class MainWindow : Window
         }
 
         if (cell is { IsFocused: false, IsEditing: false }) cell.Focus();
+    }
+
+    // ── 【盘前策略】页（2026-12-28）：卡片不是表格，点代码、名称、公告各走一个小处理 ──
+
+    private void PremarketDetail_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is PremarketCardViewModel card)
+            RunCellAction(CellActionKind.Detail, card, "");
+    }
+
+    private void PremarketQuote_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is PremarketCardViewModel card)
+            RunCellAction(CellActionKind.Quote, card, "");
+    }
+
+    /// <summary>用默认浏览器打开公告 PDF。程序自己不联网，只在人点了之后交给浏览器。</summary>
+    private void PremarketNews_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is not PremarketNewsLine { Url: { } url }) return;
+        // 地址来自库里存的接口数据，只放行巨潮的 http 链接，别的一律不交给系统去打开
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
+            || uri.Host != "static.cninfo.com.cn") return;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"打不开浏览器：{ex.Message}", "打开公告", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void RunCellAction(CellActionKind kind, object? row, string gridName)
@@ -519,6 +553,7 @@ public partial class MainWindow : Window
             case FactorPickRowViewModel f: code = f.Code; name = f.Name; break;        // 因子法名单
             case BoardMemberRowViewModel b: code = b.Code; name = b.Name; break;       // 板块热度·成分股
             case StockEventRow s: code = s.Code; name = s.Name; break;                 // 观察项
+            case PremarketCardViewModel p: code = p.Code; name = p.Name; break;        // 盘前策略
             default: return false;
         }
         return !string.IsNullOrWhiteSpace(code);

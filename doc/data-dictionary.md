@@ -63,6 +63,9 @@
 |  | `StockIndustry` | 行业归属（证监会门类 + 大类） |
 |  | `DelistedStock` | 退市股名单（消除回测幸存者偏差） |
 | 公告 | `OrderWinAnnouncement` | 中标/订单类公告 |
+|  | `Announcement` 🆕 | **关注的票的全部公告标题**（自选 + 主动仓 + 底仓，不是全市场；巨潮） |
+|  | `AnnouncementFetchState` 🆕 | 上面那张表每只票抓到哪了（区分"没公告"和"没抓到"） |
+| 外盘 | `OverseasQuote` 🆕 | 美股、港股几个指数和龙头的日行情（腾讯，8 个标的） |
 | 抓取状态 | `MissingBarConfirmed` | 逐日白名单："这天数据源确实没有"（区分停牌 vs 漏抓） |
 |  | `BarProbeFloor` 🆕 | 逐段水位："这天之前数据源没有该票K线"（省掉往年回补的重复空跑） |
 |  | `TradingDay` ✨ | 交易日历（深交所官方 + 2004 前本地归纳）——全库判交易日的唯一依据 |
@@ -1532,6 +1535,53 @@ K线族之前：名册刚刷新完，算出来的候选最准，而新摘牌的�
 | source | TEXT | 来源 |
 | fetched_at | TEXT | 抓取时刻 |
 | | | **主键** (code, title, publish_date) |
+
+### Announcement — 关注的票的全部公告（2026-12-28 新增）
+**数据源**：巨潮 `hisAnnouncement/query`。**更新**：【自选公告】，每次回看 7 天，票第一次进名单时回补 90 天。
+只含自选、主动仓、底仓里的票；移出名单的旧行留着、不再更新。只有标题和 PDF 链接，没有正文。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| announcement_id | TEXT | 巨潮公告编号 |
+| code / name | TEXT | 6位代码 / 简称 |
+| publish_time | TEXT | 公告时间（北京时间），一般只精确到天；**晚上发的常记成第二天零点** |
+| title | TEXT | 标题 |
+| url | TEXT | PDF 链接 |
+| org_id | TEXT | 巨潮机构号 |
+| adjunct_type / adjunct_size_kb | TEXT / REAL | 附件类型 / 大小（KB） |
+| type_codes / column_codes / page_column | TEXT | 巨潮的分类、栏目、板块代码，原样 |
+| first_seen | TEXT | **第一次抓到的时刻，重抓不更新**——判"新消息"看它，别看公告日期 |
+| is_backfill | INTEGER | 1＝票第一次进名单时回补的，这种行判新旧要看公告日期 |
+| fetched_at | TEXT | 最近一次抓取时刻 |
+| | | **主键** (announcement_id, code) |
+
+### AnnouncementFetchState — 公告抓到哪了（2026-12-28 新增）
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| code | TEXT | 6位代码（主键） |
+| covered_from | TEXT | 从哪天起是抓全的 |
+| last_ok_at | TEXT | 最近一次抓成功的时刻 |
+
+---
+
+## 外盘
+
+### OverseasQuote — 外盘行情（2026-12-28 新增）
+**数据源**：腾讯行情，一个请求取完。**更新**：【外盘行情】。标的清单在 `OverseasMarketCatalog`：
+纳指、标普500、费城半导体 ETF、英伟达、美光、台积电、恒生指数、恒生科技。只从启用那天起有，没有回补历史。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| symbol | TEXT | 腾讯代码：`us.IXIC` / `usNVDA` / `hkHSI` |
+| trade_date | TEXT | **当地**交易日 |
+| name | TEXT | 名称 |
+| close / prev_close | REAL | 最新价 / 前收 |
+| change_pct | REAL | 涨跌幅（%） |
+| open / high / low | REAL | 开高低 |
+| quote_time | TEXT | 行情时刻（当地时间） |
+| is_final | INTEGER | 0＝抓的时候那边还没收盘 |
+| fetched_at | TEXT | 抓取时刻 |
+| | | **主键** (symbol, trade_date) |
 
 ---
 

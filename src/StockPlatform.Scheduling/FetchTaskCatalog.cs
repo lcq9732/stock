@@ -159,6 +159,14 @@ public enum FetchActionId
     /// 没做完之前调度器不放行别的任务；新版 Fetcher 启动时自动开跑。
     /// </summary>
     StepBarVolumeShares,
+
+    /// <summary>
+    /// 自选公告（2026-12-28，见 doc/premarket-plan-design.md）：自选、主动仓、底仓那些票的全部公告，巨潮。
+    /// </summary>
+    FetchWatchedAnnouncements,
+
+    /// <summary>外盘行情（2026-12-28，同上）：美股、港股指数和半导体龙头，腾讯，一个请求。</summary>
+    FetchOverseasQuote,
 }
 
 /// <summary>
@@ -974,6 +982,27 @@ public static class FetchTaskCatalog
             FetchActionParams.None,
             SupportedModes: FetchMode.Incremental | FetchMode.FirstBackfill,
             Sources: [DataSourceId.EmDataCenter]),
+
+        new(FetchActionId.FetchWatchedAnnouncements, "自选公告", "巨潮", QuotaGroup.Mixed,
+            TimeSpan.FromMinutes(1), "每日",
+            "自选、主动仓、底仓里那些票的**全部公告**（标题、日期、PDF 链接，不抓正文），给分析程序的【盘前策略】页用。\n"
+            + "**建议一天跑两次**：晚上 20:30 左右一次，早上开盘前再一次——公告多在收盘后到深夜发。"
+            + "同一项可以同时放进两个组。\n"
+            + "**两档**：「日常增量」＝回看 7 天（停机更久就从上次抓成功那天接上）；某只票第一次进名单时自动回补 90 天。"
+            + "「首次整段回补」＝全部重抓 90 天。\n"
+            + "⚠ 只抓关注的票，**不是全市场**。跟【中标/订单公告】（按关键词搜全市场）互不影响。",
+            FetchActionParams.None,
+            SupportedModes: FetchMode.Incremental | FetchMode.FirstBackfill,
+            Sources: [DataSourceId.Cninfo]),
+
+        new(FetchActionId.FetchOverseasQuote, "外盘行情", "腾讯", QuotaGroup.Mixed,
+            TimeSpan.FromSeconds(5), "每日",
+            "纳指、标普500、半导体ETF（SOXX）、英伟达、美光、台积电、恒生、恒生科技最近一个当地交易日的涨跌，一个请求。\n"
+            + "**放在早上开盘前跑**：那时美股刚收盘。晚上跑拿到的是美股前一天的收盘、或者当晚的盘中价（会标出来）。\n"
+            + "给分析程序的【盘前策略】页用。",
+            FetchActionParams.None,
+            SupportedModes: FetchMode.Incremental,
+            Sources: [DataSourceId.Tencent]),
 
         new(FetchActionId.StepDayCoverage, "当日完整性体检", "本地查库·不联网", QuotaGroup.Local,
             TimeSpan.FromMinutes(2), "每工作日",
@@ -1922,6 +1951,10 @@ public static class FetchTaskCatalog
         // 【新股发行】（2026-10-16）日更：几乎每个交易日都有新股申购或上市，一两个请求。
         FetchActionId.FetchIpoIssue => PlanGroupKind.Daily,
 
+        // 【自选公告】【外盘行情】（2026-12-28）日更。真正有用的是**早上开盘前那一轮**，
+        // 由用户自己再往早间组里加一份（同一项允许跨组重复）。
+        FetchActionId.FetchWatchedAnnouncements or FetchActionId.FetchOverseasQuote => PlanGroupKind.Daily,
+
         // 【回购公告进展】（2026-09-11）必须日更：首次回购是**次一交易日**披露的，
         // 晚一天就失去意义——那正是这一项唯一要等的信号。
         FetchActionId.StepPlanWatch => PlanGroupKind.Daily,
@@ -2137,6 +2170,9 @@ public static class FetchTaskCatalog
         FetchActionId.FetchEarningsForecast,
         // 【新股发行】（2026-10-16）也是"今天发了什么"一族，一两个请求，放在这儿不挡前面的K线和资金。
         FetchActionId.FetchIpoIssue,
+        // 【自选公告】【外盘行情】（2026-12-28）也很轻，一分钟以内。
+        FetchActionId.FetchWatchedAnnouncements,
+        FetchActionId.FetchOverseasQuote,
         // ── 收尾与合成 ──
         FetchActionId.StepDelistedTails,
         // 【当日覆盖率体检】提到板块**之前**（2026-09-03）：它只吃指数日K + 个股日K

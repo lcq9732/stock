@@ -17,7 +17,7 @@ namespace StockPlatform.Data.Orchestration;
 ///
 /// 文件不存在（Fetcher 单独部署、或用户还没建过自选）就返回空集合，排序退化成纯代码序。
 /// </summary>
-internal static class WatchedCodes
+public static class WatchedCodes
 {
     private static readonly string[] Files = ["watchlist.json", "core-positions.json"];
 
