@@ -702,6 +702,49 @@ public static class SqliteSchema
                 PRIMARY KEY (symbol, trade_date)
             );
 
+            -- 快讯和政策文件（2026-12-28，见 doc/premarket-plan-design.md §12）。取到的全存，筛选只在交给 AI 前做。
+            CREATE TABLE IF NOT EXISTS NewsFlash (
+                id            TEXT PRIMARY KEY,  -- em:快讯编号 / gov:网址
+                source        TEXT NOT NULL,     -- em / gov
+                publish_time  TEXT NOT NULL,     -- gov 只有日期，时间是 00:00:00
+                title         TEXT NOT NULL,
+                summary       TEXT NOT NULL,
+                url           TEXT,
+                stock_list    TEXT,              -- 东财关联代码，逗号分隔：0.300990 个股 / 90.BK0481 板块
+                title_color   INTEGER,           -- 东财标色，0＝普通
+                real_sort     TEXT,
+                share_count   INTEGER, comment_count INTEGER,
+                images        TEXT,
+                first_seen    TEXT NOT NULL      -- 第一次入库的时刻
+            );
+            CREATE INDEX IF NOT EXISTS ix_NewsFlash_time ON NewsFlash(publish_time);
+
+            -- 国际政策摘要：每调一次 AI 一行，失败的也记（同上 §12）。
+            CREATE TABLE IF NOT EXISTS NewsDigest (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_at        TEXT NOT NULL,
+                window_from   TEXT NOT NULL,     -- 从哪个交易日收盘算起
+                seen_to       TEXT NOT NULL,     -- 读到哪一批快讯为止（对 NewsFlash.first_seen）
+                error         TEXT,              -- 空＝成功
+                consumed      INTEGER NOT NULL,  -- 1＝（可能）用掉了 AI 额度
+                ai TEXT, model TEXT,
+                input_count   INTEGER, input_tokens INTEGER, output_tokens INTEGER,
+                cost_usd      REAL               -- 对方报的折算费用；订阅用户不按它付钱
+            );
+            CREATE TABLE IF NOT EXISTS NewsDigestItem (
+                digest_id INTEGER NOT NULL, seq INTEGER NOT NULL,
+                nature    TEXT NOT NULL,         -- Happened / Official / Opinion / Report
+                fact      TEXT NOT NULL,
+                boards    TEXT,                  -- 相关板块名称，逗号分隔
+                is_title  INTEGER NOT NULL,      -- 1＝AI 写的数字对不上，改用了原标题
+                PRIMARY KEY (digest_id, seq)
+            );
+            CREATE TABLE IF NOT EXISTS NewsDigestSource (
+                digest_id INTEGER NOT NULL, seq INTEGER NOT NULL, ord INTEGER NOT NULL,
+                flash_id  TEXT NOT NULL,
+                PRIMARY KEY (digest_id, seq, ord)
+            );
+
             -- 沪深交易所官网的停复牌记录（2026-09-30，见 doc/suspension-design.md）。
             -- **取到的全存**（用户定）：股票、ETF、债券、可转债、LOF、B 股每一行都留，接口的每一列都有对应字段
             -- （上交所股票 9 列、基金 13 列、深交所 6 列）。

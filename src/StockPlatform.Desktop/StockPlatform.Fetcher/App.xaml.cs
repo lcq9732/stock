@@ -690,6 +690,24 @@ public partial class App : Application
                     : new TencentOverseasQuoteProvider(
                         new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
                 new SqliteOverseasQuoteRepository(paths.CurrentDb)));
+        // 【财经快讯】【国际政策摘要】2026-12-28，见 doc/premarket-plan-design.md §12。
+        taskRegistry.Register(FetchActionId.FetchNewsFlash,
+            () => new NewsFlashTask(
+                offlineMock
+                    ? [new MockNewsFlashProvider()]
+                    : [
+                        new EastmoneyFlashNewsProvider(
+                            new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
+                        new GovPolicyProvider(
+                            new RateLimiter(maxConcurrency: 1, delayBetweenRequests: TimeSpan.FromSeconds(1))),
+                    ],
+                new SqliteNewsRepository(paths.CurrentDb)));
+        taskRegistry.Register(FetchActionId.StepNewsDigest,
+            () => new NewsDigestTask(
+                offlineMock ? new MockAiClient() : AiClientFactory.Create(paths.SettingsPath),
+                new SqliteNewsRepository(paths.CurrentDb),
+                () => WatchedCodes.Read(paths),
+                new SqlitePremarketSource(paths.CurrentDb).ReadTradingDays));
         taskRegistry.Register(FetchActionId.StepSuspension,
             () => new SuspensionTask(
                 [

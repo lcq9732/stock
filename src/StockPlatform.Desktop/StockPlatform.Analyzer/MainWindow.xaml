@@ -759,6 +759,20 @@
                             </TextBlock>
                         </DockPanel>
                     </DataTemplate>
+                    <!-- 一条国际、政策消息：性质、事实、相关板块。 -->
+                    <DataTemplate x:Key="Premarket.DigestLine">
+                        <DockPanel Margin="0,1">
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding TimeText}" Width="84"
+                                       Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding NatureText}" Width="62"
+                                       Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                            <TextBlock TextWrapping="Wrap">
+                                <Hyperlink Style="{StaticResource Premarket.Link}" Click="PremarketNews_Click"
+                                           ToolTip="{Binding Tip}"><Run Text="{Binding Fact, Mode=OneWay}" /></Hyperlink>
+                                <Run Text="  " /><Run Text="{Binding BoardsText, Mode=OneWay}" Foreground="{DynamicResource Theme.Foreground.Muted}" />
+                            </TextBlock>
+                        </DockPanel>
+                    </DataTemplate>
                     <!-- 一行日程：从公告来的（减持窗口、股东会）可以点开原文，其余是普通文字。 -->
                     <DataTemplate x:Key="Premarket.UpcomingLine">
                         <DockPanel Margin="0,1">
@@ -787,7 +801,7 @@
 
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="True">
                         <Button DockPanel.Dock="Left" Content="刷新" Command="{Binding RefreshCommand}" Width="70"
-                                ToolTip="重读一遍本机的库。这一页自己不联网，要新数据得先在抓取程序里跑【自选公告】和【外盘行情】。" />
+                                ToolTip="重读一遍本机的库。这一页自己不联网，要新数据得先在抓取程序里跑【自选公告】【外盘行情】【财经快讯】【国际政策摘要】。" />
                         <CheckBox DockPanel.Dock="Left" Content="主动仓全部" IsChecked="{Binding TrackedScope}"
                                   VerticalAlignment="Center" Margin="16,0,0,0"
                                   ToolTip="不勾：只看持仓（主动仓里买了还没卖完的）和底仓。&#10;勾上：再加上主动仓里打算买还没买的。" />
@@ -822,6 +836,23 @@
                                            ToolTip="跟【每日晨检】同一条规则：沪深300、创业板指是不是都在60日线上。" />
                                 <TextBlock Text="{Binding ChinextText}" Margin="18,0,0,0" />
                             </StackPanel>
+                            <Expander Header="{Binding DigestHeader, Mode=OneWay}" IsExpanded="True" Margin="0,5,0,0">
+                                <StackPanel Margin="4,2,0,0">
+                                    <TextBlock Text="{Binding DigestProblem}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Theme.Danger.Foreground}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DigestProblem}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsControl ItemsSource="{Binding Digest}" ItemTemplate="{StaticResource Premarket.DigestLine}" />
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Border>
 
@@ -940,6 +971,18 @@
                                                             </TextBlock>
                                                             <ItemsControl ItemsSource="{Binding Upcoming}" ItemTemplate="{StaticResource Premarket.UpcomingLine}" />
                                                         </StackPanel>
+                                                    </DockPanel>
+                                                    <DockPanel Margin="0,6,0,0">
+                                                        <DockPanel.Style>
+                                                            <Style TargetType="DockPanel">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasRelated}" Value="False"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </DockPanel.Style>
+                                                        <TextBlock DockPanel.Dock="Left" Text="同板块" Style="{StaticResource Premarket.Label}"
+                                                                   ToolTip="上面【国际和政策】里跟这只票同板块的消息。只是按板块名称对上的，不代表公司受影响。" />
+                                                        <ItemsControl ItemsSource="{Binding Related}" ItemTemplate="{StaticResource Premarket.DigestLine}" />
                                                     </DockPanel>
                                                 </StackPanel>
                                                 <!-- 右：价位、资金、怎么应对 -->

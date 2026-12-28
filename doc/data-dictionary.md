@@ -68,6 +68,8 @@
 |  | `AnnouncementText` 🆕 | 其中减持计划、股东会通知的原文文字 |
 |  | `AnnouncementEvent` 🆕 | 从原文读出的减持窗口、开会日、股权登记日 |
 | 外盘 | `OverseasQuote` 🆕 | 美股、港股几个指数和龙头的日行情（腾讯，8 个标的） |
+| 新闻 | `NewsFlash` 🆕 | 东财 7×24 快讯 + 国务院政策，全存 |
+|  | `NewsDigest` / `NewsDigestItem` / `NewsDigestSource` 🆕 | AI 整理的国际政策摘要：每次一行 / 每条一行 / 每条依据哪几条快讯 |
 | 抓取状态 | `MissingBarConfirmed` | 逐日白名单："这天数据源确实没有"（区分停牌 vs 漏抓） |
 |  | `BarProbeFloor` 🆕 | 逐段水位："这天之前数据源没有该票K线"（省掉往年回补的重复空跑） |
 |  | `TradingDay` ✨ | 交易日历（深交所官方 + 2004 前本地归纳）——全库判交易日的唯一依据 |
@@ -1608,6 +1610,45 @@ K线族之前：名册刚刷新完，算出来的候选最准，而新摘牌的�
 | is_final | INTEGER | 0＝抓的时候那边还没收盘 |
 | fetched_at | TEXT | 抓取时刻 |
 | | | **主键** (symbol, trade_date) |
+
+---
+
+## 新闻
+
+### NewsFlash — 快讯和政策文件（2026-12-28 新增）
+**数据源**：东财 7×24 快讯（em）、中国政府网最新政策（gov）。**更新**：【财经快讯】。取到的全存，筛选只在交给 AI 前做。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| id | TEXT | **主键**。`em:快讯编号` / `gov:网址` |
+| source | TEXT | em / gov |
+| publish_time | TEXT | 发布时刻；gov 只有日期，时间是 00:00:00 |
+| title / summary / url | TEXT | 标题 / 内容（gov 是副标题）/ 原文网址 |
+| stock_list | TEXT | 东财关联代码，逗号分隔：`0.300990` 个股、`90.BK0481` 板块 |
+| title_color / real_sort | INTEGER / TEXT | 东财的标色（0＝普通）/ 排序号，原样存 |
+| share_count / comment_count | INTEGER | 抓取那一刻的转发数 / 评论数，以后不更新 |
+| images | TEXT | 图片网址，逗号分隔 |
+| first_seen | TEXT | 第一次入库的时刻，重复抓到不改 |
+
+### NewsDigest / NewsDigestItem / NewsDigestSource — 国际政策摘要（2026-12-28 新增）
+**来源**：【国际政策摘要】调 AI 整理 `NewsFlash`。每调一次一行，**失败的也记**，页面靠它说明为什么没有。
+
+| 表.字段 | 类型 | 含义 |
+|---|---|---|
+| NewsDigest.id | INTEGER | **主键** |
+| run_at / window_from | TEXT | 运行时刻 / 从哪个交易日收盘算起 |
+| seen_to | TEXT | 读到哪一批快讯为止（对 `NewsFlash.first_seen`），下次从它之后接着读 |
+| error | TEXT | 空＝成功 |
+| consumed | INTEGER | 1＝（可能）用掉了 AI 额度，每天最多 4 次按它数 |
+| ai / model | TEXT | 用的哪种 AI / 模型 |
+| input_count / input_tokens / output_tokens | INTEGER | 给了多少条快讯 / 用量 |
+| cost_usd | REAL | AI 那边报的折算费用（美元），订阅用户不按它付钱 |
+| NewsDigestItem.digest_id, seq | INTEGER | **主键**，seq 是重要程度顺序 |
+| nature | TEXT | Happened 已发生 / Official 官方表态 / Opinion 机构观点 / Report 媒体报道 |
+| fact / boards | TEXT | 一句事实 / 相关板块名称，逗号分隔 |
+| is_title | INTEGER | 1＝AI 写的数字跟原文对不上，改用了原标题 |
+| NewsDigestSource.digest_id, seq, ord | INTEGER | **主键** |
+| flash_id | TEXT | 依据的 `NewsFlash.id` |
 
 ---
 

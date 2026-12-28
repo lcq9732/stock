@@ -475,6 +475,13 @@ flowchart LR
     OT[("OverseasQuote")]
     WA --> AN
     OQ --> OT
+    NF["NewsFlashTask<br/>东财快讯 · 国务院政策"]
+    FL[("NewsFlash")]
+    ND["NewsDigestTask<br/>NewsPrefilter 筛 · NewsDigestBuilder 拼和核对"]
+    AI["IAiClient（可换）<br/>现在是 ClaudeCodeAiClient，由 AiClientFactory 按设置选"]
+    DG[("NewsDigest*")]
+    NF --> FL --> ND --> DG
+    ND <--> AI
   end
   subgraph A["Analyzer 侧（只读库，不联网）"]
     PS["SqlitePremarketSource<br/>日程 · 主力资金 · 除权"]
@@ -485,6 +492,7 @@ flowchart LR
     SC --> PC
     MC["MorningStockRowViewModel.ForStock<br/>晨检纪律，两页共用"]
     UI["PremarketTabViewModel"]
+    DG --> UI
     PS --> PC
     KP --> PC
     AT --> PC

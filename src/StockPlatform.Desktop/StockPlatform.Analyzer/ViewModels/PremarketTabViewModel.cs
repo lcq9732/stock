@@ -19,12 +19,18 @@ public sealed record PremarketUpcomingLine(string DateText, string Text, string?
     public bool HasUrl => Url is not null;
 }
 
+/// <summary>"国际和政策"里的一条；卡片上的"相关消息"也用它。</summary>
+public sealed record PremarketDigestLine(string TimeText, string NatureText, string Fact, string BoardsText, string? Url, string Tip);
+
 /// <summary>顶部外盘那一行里的一格。</summary>
 public sealed record OverseasCell(string Name, string PctText, string DateText, bool IsUp, bool IsDown, string Tip);
 
 /// <summary>一只票的卡片（只展示，内容全由 <see cref="PremarketPlanComposer"/> 算好）。</summary>
-public sealed class PremarketCardViewModel(PremarketCard c)
+public sealed class PremarketCardViewModel(PremarketCard c, IReadOnlyList<PremarketDigestLine> related)
 {
+    /// <summary>"国际和政策"里跟这只票同板块的几条。只是按板块对上，不算"有事"，不影响排序。</summary>
+    public IReadOnlyList<PremarketDigestLine> Related => related;
+    public bool HasRelated => related.Count > 0;
     public string Code => c.Code;
     public string Name => c.Name;
     public string RoleText => c.Role switch
@@ -104,6 +110,15 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
     private string _overseasProblem = "";
     public string OverseasProblem { get => _overseasProblem; private set => Set(ref _overseasProblem, value); }
 
+    public ObservableCollection<PremarketDigestLine> Digest { get; } = [];
+
+    private string _digestProblem = "";
+    /// <summary>摘要没有、不是最新的、或上次失败时的说明；空＝正常。</summary>
+    public string DigestProblem { get => _digestProblem; private set => Set(ref _digestProblem, value); }
+
+    private string _digestHeader = "国际和政策";
+    public string DigestHeader { get => _digestHeader; private set => Set(ref _digestHeader, value); }
+
     private bool _trackedScope;
     /// <summary>false＝持仓＋底仓（默认）；true＝主动仓全部＋底仓。改了立刻重读。</summary>
     public bool TrackedScope
@@ -130,7 +145,9 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
 
     private sealed record Result(
         IReadOnlyList<PremarketCard> Cards, IReadOnlyList<OverseasQuote> Overseas, bool OverseasFresh,
-        MarketGate Gate, string ChinextText, IReadOnlyList<DataAsOf> AsOf, DateTime? LastClose);
+        MarketGate Gate, string ChinextText, IReadOnlyList<DataAsOf> AsOf, DateTime? LastClose,
+        string DigestHeader, string DigestProblem, IReadOnlyList<PremarketDigestLine> Digest,
+        IReadOnlyDictionary<string, IReadOnlyList<PremarketDigestLine>> Related);
 
     private async Task RunAsync()
     {
@@ -233,8 +250,29 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
         asOf.Add(new("财报、解禁、分红日程", scheduleAt is { } s ? $"{s:MM-dd HH:mm} 抓的" : "没抓到",
                      scheduleAt is not { } s2 || now - s2 > TimeSpan.FromDays(5)));
 
+        // ── 国际和政策 ──
+        var news = new SqliteNewsRepository(_db);
+        var digest = news.ReadLatestOk();
+        var latest = news.ReadLatest();
+        bool current = digest?.WindowFrom == lastClose;
+        var flashes = news.ReadFlashes(digest?.Items.SelectMany(i => i.FlashIds).ToHashSet() ?? []).ToDictionary(f => f.Id);
+        var lines = (digest?.Items ?? []).Select(i => (Item: i, Line: DigestLine(i, flashes))).ToList();
+        var problem = latest?.Error is { } err ? $"{latest.RunAt:MM-dd HH:mm} 那次没成：{err}"
+            : digest is null ? "还没生成过（抓取程序里先跑【财经快讯】，再跑【国际政策摘要】）" : "";
+        if (digest is not null && !current)
+            problem = $"下面是 {digest.WindowFrom:MM-dd} 收盘后的旧摘要，{lastClose:MM-dd} 收盘以来的还没生成。" + problem;
+        asOf.Add(new("国际和政策", digest is null ? "没有" : $"{digest.RunAt:MM-dd HH:mm} 整理的", !current));
+
+        // 旧摘要不往卡片上挂：那些事多半已经反映过了
+        var boards = current ? news.ReadBoards(inputs.Select(i => i.Code).ToList()) : new Dictionary<string, IReadOnlyList<string>>();
+        var related = boards.ToDictionary(p => p.Key, p => (IReadOnlyList<PremarketDigestLine>)lines
+            .Select(l => (l.Line, Hit: l.Item.Boards.Intersect(p.Value).ToList())).Where(l => l.Hit.Count > 0)
+            .Take(3).Select(l => l.Line with { BoardsText = string.Join("、", l.Hit) }).ToList());
+
         return new Result(cards, ordered, overseasFresh, gate,
-            $"创业板指 {chinext.CloseText}，60日线 {chinext.Ma60Text}，{chinext.StateText}", asOf, lastClose);
+            $"创业板指 {chinext.CloseText}，60日线 {chinext.Ma60Text}，{chinext.StateText}", asOf, lastClose,
+            digest is null ? "国际和政策" : $"国际和政策 {lines.Count} 条（{digest.WindowFrom:MM-dd HH:mm} 以来，AI 整理，要紧的看原文）",
+            problem, lines.Select(l => l.Line).ToList(), related);
 
         DataAsOf ByDay(string label, IReadOnlyList<DateOnly?> days)
         {
@@ -245,6 +283,21 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
                 : behind == 0 ? new(label, $"到 {newest:MM-dd}", false)
                 : new(label, $"到 {newest:MM-dd}，有 {behind} 只没到 {lastDay:MM-dd}（停牌或还没抓）", true);
         }
+    }
+
+    private static PremarketDigestLine DigestLine(NewsDigestItem item, IReadOnlyDictionary<string, NewsFlash> flashes)
+    {
+        var sources = item.FlashIds.Where(flashes.ContainsKey).Select(id => flashes[id]).ToList();
+        static string Time(NewsFlash f) => f.PublishTime.ToString(f.PublishTime.TimeOfDay == TimeSpan.Zero ? "MM-dd" : "MM-dd HH:mm");
+        return new PremarketDigestLine(
+            sources.Count > 0 ? Time(sources[0]) : "",
+            item.Nature switch
+            {
+                NewsNature.Happened => "已发生", NewsNature.Official => "官方表态", NewsNature.Opinion => "机构观点", _ => "媒体报道",
+            },
+            item.Fact, string.Join("、", item.Boards), sources.FirstOrDefault()?.Url,
+            "点开看原文。依据：\n" + string.Join("\n", sources.Select(f => $"{Time(f)}  {f.Title}"))
+            + (item.IsTitle ? "\n（AI 写的数字跟原文对不上，这里放的是原标题）" : ""));
     }
 
     private static DataAsOf Announcements(IReadOnlyList<PremarketStockInput> inputs, DateTime now)
@@ -261,7 +314,12 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
     private void Show(Result r)
     {
         Cards.Clear();
-        foreach (var c in r.Cards) Cards.Add(new PremarketCardViewModel(c));
+        foreach (var c in r.Cards) Cards.Add(new PremarketCardViewModel(c, r.Related.GetValueOrDefault(c.Code) ?? []));
+
+        Digest.Clear();
+        foreach (var d in r.Digest) Digest.Add(d);
+        DigestHeader = r.DigestHeader;
+        DigestProblem = r.DigestProblem;
 
         Overseas.Clear();
         foreach (var q in r.Overseas)

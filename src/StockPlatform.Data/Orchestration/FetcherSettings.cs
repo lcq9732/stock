@@ -225,6 +225,10 @@ public static class FetcherSettings
     public static string ReadDividendNoticeIndex(string settingsPath) =>
         (ReadString(settingsPath, "DividendNoticeIndex") ?? "eastmoney").Trim().ToLowerInvariant();
 
+    /// <summary>用哪种方式调 AI（2026-12-28），没配就是 <c>"claude-code"</c>。名单在 <c>AiClientFactory</c>。</summary>
+    public static string ReadAiProvider(string settingsPath) =>
+        ReadString(settingsPath, "AiProvider")?.Trim().ToLowerInvariant() is { Length: > 0 } v ? v : "claude-code";
+
     /// <summary>
     /// 读一个整数设置；读不到、不是数字、或不在 [<paramref name="min"/>, <paramref name="max"/>]
     /// 区间内，一律返回 <paramref name="fallback"/>。
@@ -472,6 +476,16 @@ public static class FetcherSettings
           //  在同一天里并存两套原因文本。
           //"LhbSource": "em",
           //"LhbSource": "sina",
+
+          // ── 用哪种 AI（【国际政策摘要】用）──────────────────────────────
+          //  claude-code ＝ 调本机的 Claude Code 命令，用这台电脑上 Claude 登录账号的额度，不用密钥。【默认，目前只有这一种】
+          //"AiProvider": "claude-code",
+          //  模型。默认 Opus；想省额度换成下面两个。
+          //"AiModel": "claude-opus-5-6",
+          //"AiModel": "claude-sonnet-5-6",
+          //"AiModel": "claude-haiku-5-5",
+          //  claude.exe 的完整路径。平时不用写，程序自己到 PATH 里找；报"找不到 claude 命令"时再写。
+          //"ClaudeCommand": "C:\\Tools\\claude.exe",
 
           // ── 离线模拟总开关（仅 DEBUG 构建认这一项）──────────────────────
           //  true ＝ 把**所有已有模拟源**的数据源一次全换成"一个请求都不发"的版本

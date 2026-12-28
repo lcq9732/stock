@@ -163,6 +163,7 @@ public partial class MainWindow : Window
         {
             PremarketNewsLine n => n.Url,
             PremarketUpcomingLine u => u.Url,
+            PremarketDigestLine d => d.Url,
             _ => null,
         };
         if (url is null) return;

@@ -167,6 +167,12 @@ public enum FetchActionId
 
     /// <summary>外盘行情（2026-12-28，同上）：美股、港股指数和半导体龙头，腾讯，一个请求。</summary>
     FetchOverseasQuote,
+
+    /// <summary>财经快讯（2026-12-28，同上 §12）：东财 7×24 快讯 + 国务院最新政策，全部入库。</summary>
+    FetchNewsFlash,
+
+    /// <summary>国际政策摘要（2026-12-28，同上 §12）：把快讯交给 AI 挑 5~10 条。</summary>
+    StepNewsDigest,
 }
 
 /// <summary>
@@ -486,6 +492,13 @@ public enum DataSourceId
     /// 并进去的话【概念和行业板块】会跟【板块成分股】互斥排队，而它们现在完全可以同时跑。
     /// </summary>
     EmQuote,
+
+    /// <summary>东财快讯 np-listapi（2026-12-28），跟行情那几个域名各算各的。</summary>
+    EmNews,
+    /// <summary>中国政府网（2026-12-28）。</summary>
+    GovCn,
+    /// <summary>AI（2026-12-28，用哪家看设置文件的 AiProvider）。单列一个，免得两个任务同时调。</summary>
+    Ai,
 }
 
 /// <summary>数据源编号 ↔ 可读名。程序里用编号，界面和日志上显示名字。</summary>
@@ -496,7 +509,7 @@ public static class DataSourceCatalog
     [
         DataSourceId.Tencent, DataSourceId.Sina, DataSourceId.Exchange, DataSourceId.Cninfo,
         DataSourceId.CsIndex, DataSourceId.EmPush2, DataSourceId.EmPush2His, DataSourceId.EmDataCenter,
-        DataSourceId.EmQuote, DataSourceId.EmPush2Delay,
+        DataSourceId.EmQuote, DataSourceId.EmPush2Delay, DataSourceId.EmNews, DataSourceId.GovCn, DataSourceId.Ai,
     ];
 
     public static string NameOf(DataSourceId id) => id switch
@@ -511,6 +524,9 @@ public static class DataSourceCatalog
         DataSourceId.EmPush2Delay => "东财 push2delay",
         DataSourceId.EmDataCenter => "东财 datacenter",
         DataSourceId.EmQuote => "东财 quote",
+        DataSourceId.EmNews => "东财快讯",
+        DataSourceId.GovCn => "中国政府网",
+        DataSourceId.Ai => "AI",
         _ => id.ToString(),
     };
 }
@@ -1004,6 +1020,26 @@ public static class FetchTaskCatalog
             FetchActionParams.None,
             SupportedModes: FetchMode.Incremental,
             Sources: [DataSourceId.Tencent]),
+
+        new(FetchActionId.FetchNewsFlash, "财经快讯", "东财/政府网", QuotaGroup.Mixed,
+            TimeSpan.FromSeconds(15), "每日",
+            "东财 7×24 快讯和国务院最新政策，全部入库，不用 AI。从上次抓到的地方接着抓，第一次往回抓 4 天。\n"
+            + "给【国际政策摘要】用，排在它前面。停机太久会接不上（接口只留最近几千条），接不上时会报出缺了哪一段。",
+            FetchActionParams.None,
+            SupportedModes: FetchMode.Incremental,
+            Sources: [DataSourceId.EmNews, DataSourceId.GovCn]),
+
+        new(FetchActionId.StepNewsDigest, "国际政策摘要", "AI", QuotaGroup.Mixed,
+            TimeSpan.FromMinutes(2), "每日",
+            "把上个交易日收盘以来的快讯交给 AI，挑出 5~10 条国际和政策上的事，给分析程序的【盘前策略】页用。\n"
+            + "**先跑【财经快讯】**。建议一天两次：晚上 20:30 左右、早上 07:30；早上那次只读新增的快讯。\n"
+            + "默认调本机的 Claude Code 命令，**用的是这台电脑上 Claude 登录账号的额度**；一天最多调 4 次。"
+            + "换别的 AI 改设置文件的 AiProvider。\n"
+            + "发出去的只有公开快讯和板块名称，不含股票代码、持仓、成本。",
+            FetchActionParams.None,
+            SupportedModes: FetchMode.Incremental,
+            SoftDependsOn: [FetchActionId.FetchNewsFlash],
+            Sources: [DataSourceId.Ai]),
 
         new(FetchActionId.StepDayCoverage, "当日完整性体检", "本地查库·不联网", QuotaGroup.Local,
             TimeSpan.FromMinutes(2), "每工作日",
@@ -1954,7 +1990,8 @@ public static class FetchTaskCatalog
 
         // 【自选公告】【外盘行情】（2026-12-28）日更。真正有用的是**早上开盘前那一轮**，
         // 由用户自己再往早间组里加一份（同一项允许跨组重复）。
-        FetchActionId.FetchWatchedAnnouncements or FetchActionId.FetchOverseasQuote => PlanGroupKind.Daily,
+        FetchActionId.FetchWatchedAnnouncements or FetchActionId.FetchOverseasQuote
+            or FetchActionId.FetchNewsFlash or FetchActionId.StepNewsDigest => PlanGroupKind.Daily,
 
         // 【回购公告进展】（2026-09-11）必须日更：首次回购是**次一交易日**披露的，
         // 晚一天就失去意义——那正是这一项唯一要等的信号。
@@ -2174,6 +2211,8 @@ public static class FetchTaskCatalog
         // 【自选公告】【外盘行情】（2026-12-28）也很轻，一分钟以内。
         FetchActionId.FetchWatchedAnnouncements,
         FetchActionId.FetchOverseasQuote,
+        FetchActionId.FetchNewsFlash,
+        FetchActionId.StepNewsDigest,
         // ── 收尾与合成 ──
         FetchActionId.StepDelistedTails,
         // 【当日覆盖率体检】提到板块**之前**（2026-09-03）：它只吃指数日K + 个股日K
