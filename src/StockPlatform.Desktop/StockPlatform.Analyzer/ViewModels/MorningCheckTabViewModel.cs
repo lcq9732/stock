@@ -139,6 +139,14 @@ public class MorningStockRowViewModel
     public string ActionText { get; private set; } = "数据不足";
     public Brush ActionColor { get; private set; } = ThemeBrushes.Gray;
 
+    /// <summary>"今日动作"按条拆开（2026-12-29），给【盘前策略】的卡片做标签和预案用；文字跟
+    /// <see cref="ActionText"/> 是同一份，不另立规则。</summary>
+    public IReadOnlyList<DisciplineItem> DisciplineItems { get; private set; } =
+        [new("数据不足", null, "没有K线，晨检没法判")];
+
+    /// <summary>止损止盈参考价的短写法，给【盘前策略】的卡片用；没有为空。</summary>
+    public string AdviceShort { get; private set; } = "";
+
     /// <summary>是否真实持仓中（买过、还没卖完；**分批卖出后只要还剩仓位就仍算持仓**）——止损/止盈
     /// 纪律只对它生效。</summary>
     public bool IsHolding { get; }
@@ -319,6 +327,7 @@ public class MorningStockRowViewModel
             var stopLine = peakSinceBasis * 0.85;
             var trimLine = basisPrice * 1.5;
             AdviceText = $"止损≤{stopLine:F2}{(last.Close <= stopLine ? "(已触发)" : "")}，止盈≥{trimLine:F2}";
+            AdviceShort = $"止损 {stopLine:F2}　止盈 {trimLine:F2}";
         }
         else if (!IsHolding && bars.Count >= 60)
         {
@@ -343,7 +352,7 @@ public class MorningStockRowViewModel
             }
         }
 
-        var actions = new List<string>();
+        var actions = new List<DisciplineItem>();
 
         // ── 陈峰法持仓（2026-11-16）：走自己那套长持纪律，**跳过**下面的短线口径 ──────────────
         // 15%回撤止损 / +50%减1/3 / MA5 卖点 / 20天时间止损 / 60日线下不加仓 都是短线法的纪律，
@@ -368,19 +377,20 @@ public class MorningStockRowViewModel
                 TtmNetProfit: ttmNp,
                 TtmOcf: ttmOcf);
             AdviceText = VolumeExitDiscipline.AdviceText(state);
+            AdviceShort = AdviceText;
             foreach (var a in VolumeExitDiscipline.EvaluateHolding(bars, state))
             {
-                actions.Add(a.Text);
+                actions.Add(new(a.Text, a.Text.Split('：')[0], a.Text, a.Severity <= 1));
                 Severity = Math.Min(Severity, a.Severity);
             }
-            if (holderChgPct > 20) { actions.Add($"筹码警示：户数环比+{holderChgPct:F0}%，散户涌入"); Severity = Math.Min(Severity, 2); }
+            if (holderChgPct > 20) { actions.Add(new($"筹码警示：户数环比+{holderChgPct:F0}%，散户涌入", $"户数 +{holderChgPct:F0}%", null)); Severity = Math.Min(Severity, 2); }
             FinishActions(actions);
             return;
         }
 
         // 止损/止盈只对真实持仓生效——待买的票没有可卖的仓位，跌破也只是"这次选中失效"，不发操作指令。
-        if (IsHolding && drawdownPct <= -15) { actions.Add($"止损纪律：距买入后高点回撤{-drawdownPct:F0}%，减仓/清仓并复核逻辑"); Severity = Math.Min(Severity, 0); }
-        if (IsHolding && sinceBasisPct >= 50) { actions.Add($"止盈纪律：较买入价+{sinceBasisPct:F0}%，减仓1/3锁定利润"); Severity = Math.Min(Severity, 1); }
+        if (IsHolding && drawdownPct <= -15) { actions.Add(new($"止损纪律：距买入后高点回撤{-drawdownPct:F0}%，减仓/清仓并复核逻辑", "止损已触发", "止损：减仓或清仓，并复核逻辑", true)); Severity = Math.Min(Severity, 0); }
+        if (IsHolding && sinceBasisPct >= 50) { actions.Add(new($"止盈纪律：较买入价+{sinceBasisPct:F0}%，减仓1/3锁定利润", $"较买入价 +{sinceBasisPct:F0}%", "止盈：减仓1/3锁定利润", true)); Severity = Math.Min(Severity, 1); }
 
         // ── 短线卖出纪律 R1（2026-08-20 新增）──────────────────────────────────────────
         // 规则一句话：**只要账面在赚钱，收盘跌破MA5就走**（+10%止盈 / -10%止损照旧兜底）。
@@ -404,7 +414,8 @@ public class MorningStockRowViewModel
         // 如果将来要长期拿底仓吃分红，需要给条目加一个"底仓"标记再在这里排除——现在没有这个字段。
         if (IsHolding && belowMa5 && sinceBasisPct > 0)
         {
-            actions.Add($"短线卖点：浮盈+{sinceBasisPct:F1}% 且收盘跌破MA5({ma5:F2})，按R1纪律次日卖出");
+            actions.Add(new($"短线卖点：浮盈+{sinceBasisPct:F1}% 且收盘跌破MA5({ma5:F2})，按R1纪律次日卖出",
+                $"浮盈 {sinceBasisPct:F1}%，跌破5日线", "短线卖点：按R1纪律次日卖出", true));
             Severity = Math.Min(Severity, 1);
         }
 
@@ -417,14 +428,15 @@ public class MorningStockRowViewModel
             int maxHold = volatility > 0.045 ? 15 : 20;
             if (heldBars >= maxHold)
             {
-                actions.Add($"时间止损：已持有{heldBars}个交易日（上限{maxHold}天），未达目标就清仓换股");
+                actions.Add(new($"时间止损：已持有{heldBars}个交易日（上限{maxHold}天），未达目标就清仓换股",
+                    $"持有 {heldBars} 天，上限 {maxHold}", "时间止损：没到目标就清仓换股"));
                 Severity = Math.Min(Severity, 2);
             }
         }
         // ──────────────────────────────────────────────────────────────────────────────
 
-        if (holderChgPct > 20) { actions.Add($"筹码警示：户数环比+{holderChgPct:F0}%，散户涌入"); Severity = Math.Min(Severity, 2); }
-        if (above60 == false) { actions.Add(IsHolding ? "趋势弱：在60日线下，不加仓" : "趋势弱：在60日线下，暂不买入"); Severity = Math.Min(Severity, 3); }
+        if (holderChgPct > 20) { actions.Add(new($"筹码警示：户数环比+{holderChgPct:F0}%，散户涌入", $"户数 +{holderChgPct:F0}%", null)); Severity = Math.Min(Severity, 2); }
+        if (above60 == false) { actions.Add(new(IsHolding ? "趋势弱：在60日线下，不加仓" : "趋势弱：在60日线下，暂不买入", IsHolding ? "60日线下，不加仓" : "60日线下，暂不买入", null)); Severity = Math.Min(Severity, 3); }
 
         // 其它持仓：今天放量收涨只附一句参考，不改分档和颜色——事件研究里放量收涨后20日同池平均跑输1.6%，
         // 但那是陈峰法候选池（5~50亿盈利小盘）上测的，没在别的方法上验证过，所以不当纪律。
@@ -437,8 +449,18 @@ public class MorningStockRowViewModel
 
     /// <summary>把动作清单落成"今日动作"列的文字和颜色，再附 <paramref name="note"/>（只提示、不改分档）
     /// 和财报窗口提醒。陈峰法分支和通用分支共用。</summary>
-    private void FinishActions(List<string> actions, string note = "")
+    private void FinishActions(List<DisciplineItem> actions, string note = "")
     {
+        var items = actions.ToList();
+        if (items.Count == 0) items.Add(new("正常", null, IsHolding ? "晨检正常，继续持有" : "晨检正常，等买点"));
+        if (note.Length > 0) items.Add(new(note.TrimStart('｜'), "今天放量收涨", null));
+        if (EarningsNear)
+            items.Add(new($"{EarningsDate:MM-dd} 披露财报：回测参数没区分财报窗口，跨事件持仓的风险自己定",
+                          DaysToEarnings == 0 ? "今天披露财报" : $"{DaysToEarnings} 天后财报", null));
+        else if (EarningsJustPassed)
+            items.Add(new($"财报已于 {EarningsDate:MM-dd} 披露：记得跑一次\"季度/不定期\"抓取", "财报已披露", null));
+        DisciplineItems = items;
+
         if (actions.Count == 0)
         {
             ActionText = IsHolding ? "✓ 正常，继续持有" : "✓ 正常，等买点";
@@ -446,7 +468,7 @@ public class MorningStockRowViewModel
         }
         else
         {
-            ActionText = string.Join("；", actions);
+            ActionText = string.Join("；", actions.Select(a => a.Text));
             ActionColor = Severity switch
             {
                 0 => ThemeBrushes.Firebrick,

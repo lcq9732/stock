@@ -25,6 +25,12 @@ public sealed record PremarketDigestLine(string TimeText, string NatureText, str
 /// <summary>顶部外盘那一行里的一格。</summary>
 public sealed record OverseasCell(string Name, string PctText, string DateText, bool IsUp, bool IsDown, string Tip);
 
+/// <summary>价位条里的一格：从低到高排，现价夹在中间。</summary>
+public sealed record PremarketPriceCell(string PriceText, string Label, string GapText, bool IsNow);
+
+/// <summary>资金那行的一段，流入红、流出绿。</summary>
+public sealed record PremarketMoneyCell(string Label, string Text, bool IsUp, bool IsDown);
+
 /// <summary>一只票的卡片（只展示，内容全由 <see cref="PremarketPlanComposer"/> 算好）。</summary>
 public sealed class PremarketCardViewModel(PremarketCard c, IReadOnlyList<PremarketDigestLine> related)
 {
@@ -47,28 +53,58 @@ public sealed class PremarketCardViewModel(PremarketCard c, IReadOnlyList<Premar
     public bool HasSomething => c.HasSomething;
 
     public string? NewsProblem => c.NewsProblem;
+    public bool HasNewsProblem => c.NewsProblem is not null;
     public IReadOnlyList<PremarketNewsLine> News { get; } = c.News.Select(Line).ToList();
-    public IReadOnlyList<PremarketNewsLine> RoutineNews { get; } = c.RoutineNews.Select(Line).ToList();
-    public IReadOnlyList<PremarketNewsLine> RecentKey { get; } = c.RecentKey.Select(Line).ToList();
     /// <summary>只有确实抓到了才敢说"没有新公告"。</summary>
     public bool ShowNoNews => c.News.Count == 0 && c.NewsProblem is null;
-    public string RoutineHeader => $"例行公告 {c.RoutineNews.Count} 条";
-    public string RecentKeyHeader => $"近 {PremarketPlanComposer.RecentKeyDays} 天的重点公告 {c.RecentKey.Count} 条";
+    /// <summary>看过的重点公告和新出的例行公告，平时收着，点开才列。</summary>
+    public IReadOnlyList<PremarketNewsLine> MoreNews { get; } = c.RecentKey.Concat(c.RoutineNews).Select(Line).ToList();
+    public bool HasMoreNews => MoreNews.Count > 0;
+    public string MoreNewsHeader => string.Join("　", new[]
+    {
+        c.RecentKey.Count > 0 ? $"近 {PremarketPlanComposer.RecentKeyDays} 天重点 {c.RecentKey.Count} 条" : "",
+        c.RoutineNews.Count > 0 ? $"例行 {c.RoutineNews.Count} 条" : "",
+    }.Where(t => t.Length > 0));
 
     /// <summary>一直挂着的（正开着的减持窗口）日期在文字里，前面不再放一个日期，免得看成"那天要出事"。</summary>
     public IReadOnlyList<PremarketUpcomingLine> Upcoming { get; } =
         c.Upcoming.Select(u => new PremarketUpcomingLine(u.Pinned ? "" : u.Date.ToString("MM-dd"), u.Text, u.Url)).ToList();
     public bool HasUpcoming => c.Upcoming.Count > 0;
-    public string NoUpcomingText => $"未来 {PremarketPlanComposer.UpcomingDays} 天没有登记在库的日程";
 
-    public string AboveText => LevelText(c.Levels?.Above, "上方没有近期价位");
-    public string BelowText => LevelText(c.Levels?.Below, "下方没有近期价位");
-    public string MoneyText => c.MoneyText;
+    public IReadOnlyList<DisciplineItem> Tags => c.Tags;
+    public string AdviceText => c.AdviceText;
+    public bool HasTagRow => c.Tags.Count > 0 || c.AdviceText.Length > 0;
+
+    public IReadOnlyList<PremarketPriceCell> Prices { get; } = PriceCells(c.Levels);
+    public bool HasPrices => Prices.Count > 0;
+
+    public IReadOnlyList<PremarketMoneyCell> Money { get; } =
+        c.Money.Select(m => new PremarketMoneyCell(m.Label, Yuan(m.Net), m.Net > 0, m.Net < 0)).ToList();
+    public string MoneyDayText => c.MoneyDay is { } d ? $"到 {d:MM-dd}" : "没有数据";
     public IReadOnlyList<string> Plan => c.Plan;
     public bool HasPlan => c.Plan.Count > 0;
 
-    private static string LevelText(IReadOnlyList<PriceLevel>? levels, string none) =>
-        levels is not { Count: > 0 } ? none : string.Join("   ", levels.Select(l => $"{l.Price:F2}（{l.Label}）"));
+    private static IReadOnlyList<PremarketPriceCell> PriceCells(KeyPriceLevels? lv)
+    {
+        if (lv is null) return [];
+        PremarketPriceCell Cell(PriceLevel l) =>
+            new($"{l.Price:F2}", ShortLabel(l.Label), $"{(l.Price / lv.Close - 1) * 100:+0.0;-0.0;0.0}%", false);
+        // 上方空着多半是创了新高，不说一声会以为漏了
+        var above = lv.Above.Count > 0 ? lv.Above.Select(Cell) : [new PremarketPriceCell("—", "上方没有近期价位", "", false)];
+        return [.. lv.Below.Reverse().Select(Cell), new($"{lv.Close:F2}", "现价", "", true), .. above];
+    }
+
+    /// <summary>"昨低/5日线/10日线" → "昨低/5/10日线"：格子窄，几条均线并在一起时省掉重复的字。</summary>
+    private static string ShortLabel(string label)
+    {
+        var parts = label.Split('/');
+        var averages = parts.Where(p => p.EndsWith("日线")).ToList();
+        if (averages.Count < 2) return label;
+        return string.Join("/", parts.Except(averages).Append(string.Join("/", averages.Select(p => int.Parse(p[..^2])).Order()) + "日线"));
+    }
+
+    private static string Yuan(double v) =>
+        Math.Abs(v) >= 1e8 ? $"{v / 1e8:+0.00;-0.00}亿" : $"{v / 1e4:+0;-0;0}万";
 
     private static PremarketNewsLine Line(PremarketNews n) =>
         new(n.Date.ToString("MM-dd"), n.Title, n.Url, n.Tier == AnnouncementTier.Key);
@@ -201,7 +237,7 @@ public sealed class PremarketTabViewModel : INotifyPropertyChanged
             if (holding)
             {
                 var row = MorningStockRowViewModel.ForStock(g, _bars, _shareholders, _financials);
-                note = new DisciplineNote(row.ActionText, row.AdviceText, row.Severity <= 2);
+                note = new DisciplineNote(row.DisciplineItems, row.AdviceShort, row.Severity <= 2);
             }
             inputs.Add(Input(g.Key, g.First().Name ?? "", holding ? PremarketRole.Holding : PremarketRole.Candidate,
                              core.ContainsKey(g.Key), note));

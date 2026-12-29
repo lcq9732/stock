@@ -78,8 +78,10 @@ public static class PremarketPlanComposer
         int rank = news.Any(n => n.Tier == AnnouncementTier.Key) || s.Discipline is { IsUrgent: true } ? 0
             : news.Count > 0 || upcoming.Any(u => !u.Pinned && u.Date <= today.AddDays(u.SoonWithin)) ? 1 : 2;
 
+        var note = s.Role == PremarketRole.Holding ? s.Discipline : null;
         return new PremarketCard(s.Code, s.Name, s.Role, s.AlsoCore, s.Levels, news, routine, recentKey, problem,
-            upcoming, MoneyText(s.MainNet), PlanOf(s, gate, upcoming, today), rank < 2, rank);
+            upcoming, MoneyOf(s.MainNet), s.MainNet.Count > 0 ? s.MainNet[0].Day : null,
+            note?.Items.Where(i => i.Tag is not null).ToList() ?? [], note?.AdviceText ?? "", PlanOf(s, gate, upcoming, today), rank < 2, rank);
     }
 
     /// <summary>有事的在前；一样轻重时持仓在前、底仓在后。</summary>
@@ -93,10 +95,7 @@ public static class PremarketPlanComposer
         if (s.Role == PremarketRole.Core) return plan;
 
         if (s.Role == PremarketRole.Holding && s.Discipline is { } d)
-        {
-            plan.Add($"晨检纪律：{d.ActionText}");
-            if (d.AdviceText is { Length: > 0 } and not "—") plan.Add($"晨检参考价：{d.AdviceText}");
-        }
+            plan.AddRange(d.Items.Where(i => i.Do is not null).Select(i => i.Do!));
 
         if (upcoming.FirstOrDefault(u => !u.Pinned && u.Date <= today.AddDays(3)) is { } soon)
             plan.Add($"三天内有事：{soon.Date:MM-dd} {soon.Text}");
@@ -127,13 +126,12 @@ public static class PremarketPlanComposer
         return plan;
     }
 
-    private static string MoneyText(IReadOnlyList<(DateOnly Day, double Net)> net) =>
-        net.Count == 0 ? "没有数据"
-        : net.Count < 2 ? $"主力 {net[0].Day:MM-dd} {Yuan(net[0].Net)}"
-        : $"主力近2日 {Yuan(net.Take(2).Sum(x => x.Net))}"
-          + (net.Count >= 10 ? $"，近10日 {Yuan(net.Take(10).Sum(x => x.Net))}" : "")
-          + $"（到 {net[0].Day:MM-dd}）";
-
-    private static string Yuan(double v) =>
-        Math.Abs(v) >= 1e8 ? $"{v / 1e8:+0.00;-0.00}亿" : $"{v / 1e4:+0;-0;0}万";
+    private static IReadOnlyList<MoneyPart> MoneyOf(IReadOnlyList<(DateOnly Day, double Net)> net)
+    {
+        if (net.Count == 0) return [];
+        if (net.Count == 1) return [new("当天", net[0].Net)];
+        var parts = new List<MoneyPart> { new("近2日", net.Take(2).Sum(x => x.Net)) };
+        if (net.Count >= 10) parts.Add(new("近10日", net.Take(10).Sum(x => x.Net)));
+        return parts;
+    }
 }

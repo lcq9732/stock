@@ -111,6 +111,10 @@ public class PremarketPlanTests
     private static readonly KeyPriceLevels Levels = new(new(2026, 12, 25), 129.3, 1.8,
         [new(131.9, "昨高"), new(133, "10日线")], [new(127.7, "5日线"), new(124.8, "昨低"), new(123.8, "60日低点")], 123.8);
 
+    private static readonly DisciplineNote Normal = new([new("正常", null, "晨检正常，继续持有")], "止损 110.00　止盈 190.00", false);
+    private static readonly DisciplineNote Stopped = new(
+        [new("止损纪律", "止损已触发", "止损：减仓或清仓", true), new("筹码警示", "户数 +28%", null)], "止损 298.35", true);
+
     private static StoredAnnouncement Ann(string title, string day, string? seen = null, bool backfill = false) =>
         new(title, "301630", DateTime.Parse(day), title, null, DateTime.Parse(seen ?? "2026-12-28 07:31"), backfill);
 
@@ -167,19 +171,25 @@ public class PremarketPlanTests
     [Fact]
     public void 持仓_晨检纪律在最前_价位只作补充()
     {
-        var c = Card(In(PremarketRole.Holding, note: new("✓ 正常，继续持有", "止损≤110.00，止盈≥190.00", false)), MarketGate.Closed);
+        var c = Card(In(PremarketRole.Holding, note: Normal), MarketGate.Closed);
         Assert.Equal(
         [
-            "晨检纪律：✓ 正常，继续持有", "晨检参考价：止损≤110.00，止盈≥190.00",
+            "晨检正常，继续持有",
             "放量站上 131.90 → 转强，按原计划拿着", "跌破 127.70 → 不加仓", "跌破 123.80 → 60日新低，复核买入理由",
         ], c.Plan);
+        Assert.Empty(c.Tags);
+        Assert.Equal("止损 110.00　止盈 190.00", c.AdviceText);
     }
 
     /// <summary>真跑时发现的：已触发止损的票，预案里还写着"转强，按原计划拿着"。</summary>
     [Fact]
     public void 晨检已经叫动手的_不再说继续拿着()
     {
-        var plan = Card(In(PremarketRole.Holding, note: new("止损纪律：减仓/清仓", "止损≤298.35(已触发)", true))).Plan;
+        var c = Card(In(PremarketRole.Holding, note: Stopped));
+        var plan = c.Plan;
+        Assert.Equal("止损：减仓或清仓", plan[0]);
+        Assert.Equal(["止损已触发", "户数 +28%"], c.Tags.Select(t => t.Tag));   // 只提醒、没动作的不进预案
+        Assert.DoesNotContain(plan, p => p.Contains("户数"));
         Assert.DoesNotContain(plan, p => p.Contains("拿着"));
         Assert.Contains(plan, p => p.Contains("60日新低"));
     }
@@ -196,8 +206,10 @@ public class PremarketPlanTests
     [Fact]
     public void 底仓不给买卖预案()
     {
-        var c = Card(In(PremarketRole.Core, upcoming: [new(new(2026, 12, 29), "除权除息")], note: new("止损", "x", true)));
+        var c = Card(In(PremarketRole.Core, upcoming: [new(new(2026, 12, 29), "除权除息")], note: Stopped));
         Assert.Empty(c.Plan);
+        Assert.Empty(c.Tags);
+        Assert.Equal("", c.AdviceText);
         Assert.Single(c.Upcoming);
     }
 
@@ -221,8 +233,11 @@ public class PremarketPlanTests
     public void 资金_近2日和近10日()
     {
         var ten = Enumerable.Range(0, 10).Select(i => (new DateOnly(2026, 12, 25).AddDays(-i), i < 2 ? 17_655_000d : -10_000_000d)).ToList();
-        Assert.Equal("主力近2日 +3531万，近10日 -4469万（到 12-25）", Card(In(PremarketRole.Holding, money: ten)).MoneyText);
-        Assert.Equal("没有数据", Card(In(PremarketRole.Holding)).MoneyText);
+        var c = Card(In(PremarketRole.Holding, money: ten));
+        Assert.Equal([new("近2日", 35_310_000), new("近10日", -44_690_000)], c.Money);
+        Assert.Equal(new DateOnly(2026, 12, 25), c.MoneyDay);
+        Assert.Equal("当天", Assert.Single(Card(In(PremarketRole.Holding, money: ten.Take(1).ToList())).Money).Label);
+        Assert.Empty(Card(In(PremarketRole.Holding)).Money);
     }
 
     [Fact]
@@ -233,7 +248,7 @@ public class PremarketPlanTests
             Card(In(PremarketRole.Core, code: "000001")),
             Card(In(PremarketRole.Holding, code: "000002")),
             Card(In(PremarketRole.Core, [Ann("股东减持预披露公告", "2026-12-28")], code: "000003")),
-            Card(In(PremarketRole.Holding, note: new("止损纪律", "", true), code: "000004")),
+            Card(In(PremarketRole.Holding, note: Stopped, code: "000004")),
             Card(In(PremarketRole.Holding, upcoming: [new(new(2027, 1, 3), "解禁")], code: "000005")),
         };
         Assert.Equal(["000004", "000003", "000005", "000002", "000001"], PremarketPlanComposer.Order(cards).Select(c => c.Code));
